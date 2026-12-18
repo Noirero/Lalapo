@@ -8,6 +8,20 @@ import org.junit.jupiter.api.Test
 
 class SeasonParentsTest {
     @Test
+    fun `two devices using the same ID cannot adopt each other's seasons`() = runTest {
+        val other = BackupAnime(1, "/q", id = 17)
+        val parent = BackupAnime(1, "/p", id = 17)
+        val child = BackupAnime(1, "/p/1", id = 21, parentId = 17)
+        for (snapshot in listOf(listOf(child, parent), listOf(child))) {
+            val (local, remote) = SeasonParents.forMerge(listOf(other), snapshot)
+            val season = remote.first()
+            val resolved = SeasonParents(local + remote).resolve(season) { if (it.url == "/p") 42L else 17L }
+            assertEquals(if (parent in snapshot) 42L else null, resolved)
+            assertNull(SeasonParents(local + season).resolve(season) { error("filtered parent") })
+        }
+    }
+
+    @Test
     fun `resolve by destination identity across chunks and retry after rollback`() = runTest {
         val parent = BackupAnime(1, "/parent", id = 17)
         val season = BackupAnime(1, "/season", id = 20, parentId = 17)

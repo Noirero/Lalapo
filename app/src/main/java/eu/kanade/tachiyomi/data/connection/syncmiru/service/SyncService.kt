@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupEpisode
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.restore.SeasonParents
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
@@ -84,8 +85,10 @@ abstract class SyncService(
     ): List<BackupAnime> {
         val logTag = "MergeAnimeLists"
 
-        val localAnimeListSafe = localAnimeList.orEmpty()
-        val remoteAnimeListSafe = remoteAnimeList.orEmpty()
+        val (localAnimeListSafe, remoteAnimeListSafe) = SeasonParents.forMerge(
+            localAnimeList.orEmpty(),
+            remoteAnimeList.orEmpty(),
+        )
 
         logcat(LogPriority.DEBUG, logTag) {
             "Starting merge. Local list size: ${localAnimeListSafe.size}, Remote list size: ${remoteAnimeListSafe.size}"
