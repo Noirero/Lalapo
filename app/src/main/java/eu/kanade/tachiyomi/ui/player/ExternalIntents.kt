@@ -52,10 +52,20 @@ import tachiyomi.source.local.isLocal
 import java.io.File
 import java.util.Date
 
-internal data class ExternalSession(val animeId: Long, val episodeId: Long, val privateAtLaunch: Boolean) {
+internal data class ExternalSession(
+    val animeId: Long,
+    val episodeId: Long,
+    val privateAtLaunch: Boolean,
+    @Volatile var privatePlayback: Boolean = false,
+) {
+    private fun matches(anime: Anime, episode: Episode): Boolean =
+        anime.id == animeId && episode.id == episodeId && episode.animeId == animeId
+
+    fun canRecordProgress(anime: Anime, episode: Episode, privateAtReturn: Boolean): Boolean =
+        matches(anime, episode) && !privatePlayback && !privateAtReturn
+
     fun canRecordHistory(anime: Anime, episode: Episode, privacy: GetIncognitoState): Boolean {
-        return anime.id == animeId && episode.id == episodeId && episode.animeId == animeId &&
-            !privateAtLaunch && !privacy.await(anime.source)
+        return matches(anime, episode) && !privatePlayback && !privateAtLaunch && !privacy.await(anime.source)
     }
 }
 
@@ -104,6 +114,7 @@ class ExternalIntents(
         animeId: Long,
         episodeId: Long,
         chosenVideo: Video?,
+        privateAtRequest: Boolean,
     ): Intent? {
         if (!initAnime(animeId, episodeId)) return null
         val hosters = episodeLoader.getHosters(episode, anime, source)
@@ -134,7 +145,7 @@ class ExternalIntents(
                 setPlayerActivity(
                     context = context,
                     playerData = PlayerData(
-                        incognitoMode = source.isNsfw() || basePreferences.incognitoMode.get(),
+                        incognitoMode = source.isNsfw() || privateAtRequest || basePreferences.incognitoMode.get(),
                         animeId = anime.id,
                         // AM (CUSTOM_INFORMATION) -->
                         animeTitle = anime.ogTitle,
@@ -415,6 +426,7 @@ class ExternalIntents(
         val session = pending ?: return
         pending = null
         val data = intent ?: return
+        val privateAtReturn = basePreferences.incognitoMode.get()
         val currentPosition: Long
         val duration: Long
         val cause = data.getStringExtra("end_by") ?: ""
@@ -454,17 +466,19 @@ class ExternalIntents(
             val anime = getAnime.await(session.animeId) ?: return@launchIO
             val currentExtEpisode = getEpisodesByAnimeId.await(anime.id)
                 .firstOrNull { it.id == session.episodeId } ?: return@launchIO
-            if (cause == "playback_completion" || (currentPosition == duration && duration == 0L)) {
-                saveEpisodeProgress(
-                    currentExtEpisode,
-                    anime,
-                    currentExtEpisode.totalSeconds,
-                    currentExtEpisode.totalSeconds,
-                )
-            } else {
-                saveEpisodeProgress(currentExtEpisode, anime, currentPosition, duration)
+            if (session.canRecordProgress(anime, currentExtEpisode, privateAtReturn)) {
+                if (cause == "playback_completion" || (currentPosition == duration && duration == 0L)) {
+                    saveEpisodeProgress(
+                        currentExtEpisode,
+                        anime,
+                        currentExtEpisode.totalSeconds,
+                        currentExtEpisode.totalSeconds,
+                    )
+                } else {
+                    saveEpisodeProgress(currentExtEpisode, anime, currentPosition, duration)
+                }
             }
-            if (session.canRecordHistory(anime, currentExtEpisode, getIncognitoState)) {
+            if (!privateAtReturn && session.canRecordHistory(anime, currentExtEpisode, getIncognitoState)) {
                 upsertHistory.await(HistoryUpdate(currentExtEpisode.id, Date()))
             }
         }
@@ -572,9 +586,16 @@ class ExternalIntents(
             return player.launchMutex.withLock {
                 // The result launcher has no per-request token. Never overwrite an outstanding launch.
                 if (player.pending != null) return@withLock null
-                val intent = player.getExternalIntent(context, animeId, episodeId, video) ?: return@withLock null
+                val privateAtRequest = player.basePreferences.incognitoMode.get()
+                val intent = player.getExternalIntent(context, animeId, episodeId, video, privateAtRequest)
+                    ?: return@withLock null
                 val privateAtLaunch = player.getIncognitoState.await(player.anime.source)
-                player.pending = ExternalSession(animeId, episodeId, privateAtLaunch)
+                player.pending = ExternalSession(
+                    animeId,
+                    episodeId,
+                    privateAtLaunch,
+                    privatePlayback = privateAtRequest || player.basePreferences.incognitoMode.get(),
+                )
                 intent
             }
         }

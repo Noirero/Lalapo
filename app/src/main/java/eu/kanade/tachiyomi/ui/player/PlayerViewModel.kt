@@ -349,6 +349,7 @@ class PlayerViewModel(
     private var episodeToDownload: Download? = null
     private var currentHosterList: List<Hoster>? = null
     private var thumbnailFetchJob: Job? = null
+    private val progressSession = PlaybackProgressSession(savedState, basePreferences.incognitoMode::get)
     private val thumbnailTileCache =
         object : LinkedHashMap<Int, Bitmap>(4, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Bitmap>?) = size > 3
@@ -368,6 +369,16 @@ class PlayerViewModel(
         }
 
         viewModelScope.launch {
+            basePreferences.incognitoMode.changes()
+                .onEach { enabled ->
+                    val episode = stateData.value.currentEpisode
+                    if (enabled && episode != null && !canRecordWatchingProgress(episode)) {
+                        updateStateData { it.copy(incognitoMode = true) }
+                        _eventFlow.emit(Event.UpdateDiscordRPC(playbackData.value.paused))
+                    }
+                }
+                .launchIn(viewModelScope)
+
             player.eventFlow
                 .onEach { handlePlayerFlow(it) }
                 .launchIn(viewModelScope)
@@ -678,15 +689,6 @@ class PlayerViewModel(
     // === Setup ===
 
     /**
-     * The position in the current video. Used to restore from process kill.
-     */
-    private var episodePosition = savedState.get<Long>("episode_position")
-        set(value) {
-            savedState["episode_position"] = value
-            field = value
-        }
-
-    /**
      * The current video's quality index. Used to restore from process kill.
      */
     private var qualityIndex = savedState.get<Pair<Int, Int>>("quality_index") ?: Pair(-1, -1)
@@ -791,9 +793,7 @@ class PlayerViewModel(
             getAnime.await(animeId)?.let { anime ->
                 sourceManager.isInitialized.first { it }
                 val source = sourceManager.getOrStub(anime.source)
-                val incognito = getIncognitoState.await(anime.source)
-
-                updateStateData { it.copy(currentAnime = anime, currentSource = source, incognitoMode = incognito) }
+                updateStateData { it.copy(currentAnime = anime, currentSource = source) }
                 updateUiData { it.copy(animeTitle = anime.title) }
                 episodeId = initialEpisodeId
 
@@ -842,7 +842,7 @@ class PlayerViewModel(
                 val result = InitResult(
                     hosterList = currentHosterList,
                     videoIndex = qualityIndex,
-                    position = episodePosition,
+                    position = progressSession.resumePosition,
                 )
 
                 Pair(result, Result.success(true))
@@ -954,6 +954,9 @@ class PlayerViewModel(
 
     private fun setupEpisode(episode: Episode) {
         val currentState = stateData.value
+        val id = checkNotNull(episode.id)
+        val recordProgress = progressSession.start(id, restoring = currentState.currentEpisode == null)
+        val incognito = !recordProgress || getIncognitoState.await(currentState.currentAnime?.source)
 
         val currentEpisodeIndex = currentState.currentPlaylist.indexOfFirst {
             episode.id == it.id
@@ -962,6 +965,7 @@ class PlayerViewModel(
         updateStateData {
             it.copy(
                 currentEpisode = episode,
+                incognitoMode = incognito,
                 currentPlaylistIndex = currentEpisodeIndex,
                 isEpisodeOnline = isEpisodeOnline(episode) == true,
                 hasPreviousEpisode = currentEpisodeIndex != 0,
@@ -3026,9 +3030,7 @@ class PlayerViewModel(
      */
     fun onSaveInstanceStateNonConfigurationChange() {
         val currentEpisode = stateData.value.currentEpisode ?: return
-        viewModelScope.launchNonCancellable {
-            saveEpisodeProgress(currentEpisode)
-        }
+        saveWatchingProgress(currentEpisode, includeHistory = false)
     }
 
     override fun onCleared() {
@@ -3080,19 +3082,15 @@ class PlayerViewModel(
             }
         }
 
-        // It's called seconds, but it's supposed to be in milliseconds. WTF?
-        currentEpisode.last_second_seen = position.toLong() * 1000L
-        currentEpisode.total_seconds = duration.toLong() * 1000L
-
-        episodePosition = position.toLong()
-        val shouldTrack = !stateData.value.incognitoMode || stateData.value.hasTrackers
-        if (position >= duration * progress && shouldTrack) {
-            viewModelScope.launchNonCancellable {
-                updateEpisodeProgressOnComplete(currentEpisode)
+        if (progressSession.recordPosition(currentEpisode, position, duration)) {
+            val shouldSave = !stateData.value.incognitoMode || stateData.value.hasTrackers
+            if (position >= duration * progress && shouldSave) {
+                viewModelScope.launchNonCancellable {
+                    if (!basePreferences.incognitoMode.get()) updateEpisodeProgressOnComplete(currentEpisode)
+                }
             }
+            saveWatchingProgress(currentEpisode)
         }
-
-        saveWatchingProgress(currentEpisode)
 
         val inDownloadRange = position.toDouble() / duration > 0.35
         if (inDownloadRange) {
@@ -3149,40 +3147,40 @@ class PlayerViewModel(
         }
     }
 
+    private fun canRecordWatchingProgress(episode: Episode): Boolean =
+        episode.id?.let(progressSession::allowsRecording) == true
+
     /**
      * Called when episode is changed in player or when activity is paused.
      */
-    private fun saveWatchingProgress(episode: Episode) {
+    private fun saveWatchingProgress(episode: Episode, includeHistory: Boolean = true) {
+        if (!canRecordWatchingProgress(episode)) return
+        val state = stateData.value
         viewModelScope.launchNonCancellable {
-            saveEpisodeProgress(episode)
-            saveEpisodeHistory(episode)
+            if (basePreferences.incognitoMode.get()) return@launchNonCancellable
+            if (!state.incognitoMode || state.hasTrackers) saveEpisodeProgress(episode)
+            if (includeHistory && !state.incognitoMode) saveEpisodeHistory(episode)
         }
     }
 
     /**
      * Saves this [episode] progress (last second seen and whether it's seen).
-     * If incognito mode isn't on or has at least 1 tracker
      */
     private suspend fun saveEpisodeProgress(episode: Episode) {
-        val stateData = stateData.value
-        if (!stateData.incognitoMode || stateData.hasTrackers) {
-            updateEpisode.await(
-                EpisodeUpdate(
-                    id = episode.id!!,
-                    seen = episode.seen,
-                    bookmark = episode.bookmark,
-                    fillermark = episode.fillermark,
-                    lastSecondSeen = episode.last_second_seen,
-                    totalSeconds = episode.total_seconds,
-                ),
-            )
-            // AM (SYNC) -->
-            val isSyncEnabled = syncPreferences.isSyncEnabled()
-            val syncTriggerOpt = syncPreferences.getSyncTriggerOptions()
-            if (isSyncEnabled && syncTriggerOpt.syncOnEpisodeOpen && episode.last_second_seen >= 1L) {
-                SyncDataJob.startNow(context.workManager)
-            }
-            // <-- AM (SYNC)
+        updateEpisode.await(
+            EpisodeUpdate(
+                id = episode.id!!,
+                seen = episode.seen,
+                bookmark = episode.bookmark,
+                fillermark = episode.fillermark,
+                lastSecondSeen = episode.last_second_seen,
+                totalSeconds = episode.total_seconds,
+            ),
+        )
+        val isSyncEnabled = syncPreferences.isSyncEnabled()
+        val syncTriggerOpt = syncPreferences.getSyncTriggerOptions()
+        if (isSyncEnabled && syncTriggerOpt.syncOnEpisodeOpen && episode.last_second_seen >= 1L) {
+            SyncDataJob.startNow(context.workManager)
         }
     }
 
@@ -3190,13 +3188,7 @@ class PlayerViewModel(
      * Saves this [episode] last seen history if incognito mode isn't on.
      */
     private suspend fun saveEpisodeHistory(episode: Episode) {
-        if (!stateData.value.incognitoMode) {
-            val episodeId = episode.id!!
-            val seenAt = Date()
-            upsertHistory.await(
-                HistoryUpdate(episodeId, seenAt),
-            )
-        }
+        upsertHistory.await(HistoryUpdate(episode.id!!, Date()))
     }
 
     /**
@@ -3291,8 +3283,13 @@ class PlayerViewModel(
      * are ignored.
      */
     fun deletePendingEpisodes() {
+        if (basePreferences.incognitoMode.get() ||
+            stateData.value.currentEpisode?.let(::canRecordWatchingProgress) == false
+        ) {
+            return
+        }
         viewModelScope.launchNonCancellable {
-            downloadManager.deletePendingEpisodes()
+            if (!basePreferences.incognitoMode.get()) downloadManager.deletePendingEpisodes()
         }
     }
 
