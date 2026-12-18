@@ -23,6 +23,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.util.lang.toLocalDate
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +50,7 @@ import logcat.LogPriority
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.anime.interactor.GetAnime
 import tachiyomi.domain.anime.model.applyFilter
@@ -61,6 +63,7 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.updates.interactor.GetUpdates
 import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.domain.updates.service.UpdatesPreferences
+import tachiyomi.i18n.animiru.AMMR
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
@@ -325,14 +328,10 @@ class UpdatesViewModel(
      */
     fun markUpdatesSeen(updates: List<UpdatesItem>, seen: Boolean) {
         viewModelScope.launchIO {
-            setSeenStatus.await(
-                seen = seen,
-                episodes = updates
-                    .mapNotNull { getEpisode.await(it.update.episodeId) }
-                    .toTypedArray(),
-            )
+            val episodes = updates.mapNotNull { getEpisode.await(it.update.episodeId) }
+            val saved = episodes.size == updates.size && setSeenStatus.await(seen, *episodes.toTypedArray()).completed
+            finishEpisodeAction(updates, saved)
         }
-        toggleAllSelection(false)
     }
 
     /**
@@ -341,12 +340,12 @@ class UpdatesViewModel(
      */
     fun bookmarkUpdates(updates: List<UpdatesItem>, bookmark: Boolean) {
         viewModelScope.launchIO {
-            updates
+            val saved = updates
                 .filterNot { it.update.bookmark == bookmark }
                 .map { EpisodeUpdate(id = it.update.episodeId, bookmark = bookmark) }
                 .let { updateEpisode.awaitAll(it) }
+            finishEpisodeAction(updates, saved)
         }
-        toggleAllSelection(false)
     }
 
     // AY -->
@@ -357,12 +356,22 @@ class UpdatesViewModel(
      */
     fun fillermarkUpdates(updates: List<UpdatesItem>, fillermark: Boolean) {
         viewModelScope.launchIO {
-            updates
+            val saved = updates
                 .filterNot { it.update.fillermark == fillermark }
                 .map { EpisodeUpdate(id = it.update.episodeId, fillermark = fillermark) }
                 .let { updateEpisode.awaitAll(it) }
+            finishEpisodeAction(updates, saved)
         }
-        toggleAllSelection(false)
+    }
+
+    private suspend fun finishEpisodeAction(updates: List<UpdatesItem>, saved: Boolean) = withUIContext {
+        if (!saved) {
+            context.toast(AMMR.strings.episode_update_failed)
+            return@withUIContext
+        }
+        val ids = updates.mapTo(hashSetOf()) { it.update.episodeId }
+        selectedEpisodeIds.update { it - ids }
+        selectedPositions.fill(-1)
     }
     // <-- AY
 

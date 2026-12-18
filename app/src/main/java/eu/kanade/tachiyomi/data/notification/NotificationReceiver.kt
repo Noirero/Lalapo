@@ -26,10 +26,12 @@ import mihon.app.di.appGraph
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.anime.interactor.GetAnime
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.interactor.GetEpisode
 import tachiyomi.domain.episode.model.Episode
+import tachiyomi.i18n.animiru.AMMR
 import tachiyomi.i18n.aniyomi.AYMR
 import eu.kanade.tachiyomi.BuildConfig.APPLICATION_ID as ID
 
@@ -94,13 +96,25 @@ class NotificationReceiver : BroadcastReceiver() {
             // Mark updated anime episodes as seen
             ACTION_MARK_AS_SEEN -> {
                 val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1)
-                if (notificationId > -1) {
-                    dismissNotification(context, notificationId, intent.getIntExtra(EXTRA_GROUP_ID, 0))
-                }
+                val groupId = intent.getIntExtra(EXTRA_GROUP_ID, 0)
                 val urls = intent.getStringArrayExtra(EXTRA_EPISODE_URL) ?: return
                 val animeId = intent.getLongExtra(EXTRA_ANIME_ID, -1)
                 if (animeId > -1) {
-                    markAsSeen(urls, animeId)
+                    val pending = goAsync()
+                    launchIO {
+                        try {
+                            val episodes = urls.mapNotNull { getEpisode.await(it, animeId) }
+                            val saved = episodes.size == urls.size &&
+                                setSeenStatus.await(true, *episodes.toTypedArray()).completed
+                            if (saved) {
+                                if (notificationId != -1) dismissNotification(context, notificationId, groupId)
+                            } else {
+                                withUIContext { context.toast(AMMR.strings.episode_update_failed) }
+                            }
+                        } finally {
+                            pending.finish()
+                        }
+                    }
                 }
             }
             // Download anime episodes
@@ -189,19 +203,6 @@ class NotificationReceiver : BroadcastReceiver() {
      */
     private fun cancelLibraryUpdate(context: Context) {
         LibraryUpdateJob.stop(context)
-    }
-
-    /**
-     * Method called when user wants to mark anime episodes as seen
-     *
-     * @param episodeUrls URLs of episode to mark as seen
-     * @param animeId id of anime
-     */
-    private fun markAsSeen(episodeUrls: Array<String>, animeId: Long) {
-        launchIO {
-            val toUpdate = episodeUrls.mapNotNull { getEpisode.await(it, animeId) }
-            setSeenStatus.await(true, *toUpdate.toTypedArray())
-        }
     }
 
     /**

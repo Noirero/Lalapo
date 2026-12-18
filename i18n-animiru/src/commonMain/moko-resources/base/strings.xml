@@ -314,6 +314,8 @@
     <string name="am_search_scope_all">All</string>
     <string name="am_search_scope_library">Library</string>
     <string name="am_search_scope_sources">Sources</string>
+    <string name="episode_update_failed">Could not update all episodes. Check the episode list and try again.</string>
+    <string name="open_season_for_episode_action">Skipped series with seasons. Open a season to manage its episodes.</string>
     <string name="am_private_session_active_summary">Private Session active • history, progress, tracking, and presence updates are paused</string>
     <string name="am_offline_mode_active_summary">Offline Mode active • downloaded and local content are prioritized</string>
     <string name="am_sync_not_configured">Sync is not configured</string>

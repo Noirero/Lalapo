@@ -127,6 +127,7 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StoragePreferences
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.animiru.AMMR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.isLocal
@@ -1113,13 +1114,14 @@ class AnimeViewModel(
      * @param seen whether to mark episodes as seen or unseen.
      */
     fun markEpisodesSeen(episodes: List<Episode>, seen: Boolean) {
-        toggleAllSelection(false)
         if (episodes.isEmpty()) return
         viewModelScope.launchIO {
-            setSeenStatus.await(
+            val saved = setSeenStatus.await(
                 seen = seen,
                 episodes = episodes.toTypedArray(),
             )
+            finishEpisodeAction(episodes, saved.completed)
+            if (saved != SetSeenStatus.Result.Success) return@launchIO
 
             if (!seen || successState?.hasLoggedInTrackers == false || autoTrackState == AutoTrackState.NEVER) {
                 return@launchIO
@@ -1215,12 +1217,12 @@ class AnimeViewModel(
      */
     fun bookmarkEpisodes(episodes: List<Episode>, bookmarked: Boolean) {
         viewModelScope.launchIO {
-            episodes
+            val saved = episodes
                 .filterNot { it.bookmark == bookmarked }
                 .map { EpisodeUpdate(id = it.id, bookmark = bookmarked) }
                 .let { updateEpisode.awaitAll(it) }
+            finishEpisodeAction(episodes, saved)
         }
-        toggleAllSelection(false)
     }
 
     // AY -->
@@ -1231,12 +1233,25 @@ class AnimeViewModel(
      */
     fun fillermarkEpisodes(episodes: List<Episode>, fillermarked: Boolean) {
         viewModelScope.launchIO {
-            episodes
+            val saved = episodes
                 .filterNot { it.fillermark == fillermarked }
                 .map { EpisodeUpdate(id = it.id, fillermark = fillermarked) }
                 .let { updateEpisode.awaitAll(it) }
+            finishEpisodeAction(episodes, saved)
         }
-        toggleAllSelection(false)
+    }
+
+    private suspend fun finishEpisodeAction(episodes: List<Episode>, saved: Boolean) = withUIContext {
+        if (!saved) {
+            snackbarHostState.showSnackbar(context.stringResource(AMMR.strings.episode_update_failed))
+            return@withUIContext
+        }
+        val ids = episodes.mapTo(hashSetOf()) { it.id }
+        if (!selectedEpisodeIds.removeAll(ids)) return@withUIContext
+        selectedPositions.fill(-1)
+        updateSuccessState { state ->
+            state.copy(episodes = state.episodes.map { if (it.id in ids) it.copy(selected = false) else it })
+        }
     }
     // <-- AY
 
