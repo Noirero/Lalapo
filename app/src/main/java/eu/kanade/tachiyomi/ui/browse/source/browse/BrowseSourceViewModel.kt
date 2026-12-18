@@ -160,7 +160,7 @@ class BrowseSourceViewModel(
     // <-- AY
 
     fun resetFilters() {
-        state.update { it.copy(filters = source.getFilterList()) }
+        state.update { it.copy(filters = source.getFilterList().copyForEditing()) }
     }
 
     fun setListing(listing: Listing) {
@@ -183,7 +183,7 @@ class BrowseSourceViewModel(
             it.copy(
                 listing = input.copy(
                     query = query ?: input.query,
-                    filters = filters ?: input.filters,
+                    filters = filters?.copyForEditing() ?: input.filters,
                 ),
                 toolbarQuery = query ?: input.query,
             )
@@ -191,7 +191,7 @@ class BrowseSourceViewModel(
     }
 
     fun searchGenre(genreName: String) {
-        val defaultFilters = source.getFilterList()
+        val defaultFilters = source.getFilterList().copyForEditing()
         var genreExists = false
 
         filter@ for (sourceFilter in defaultFilters) {
@@ -226,7 +226,7 @@ class BrowseSourceViewModel(
                 Listing.Search(query = genreName, filters = defaultFilters)
             }
             it.copy(
-                filters = defaultFilters,
+                filters = defaultFilters.copyForEditing(),
                 listing = listing,
                 toolbarQuery = listing.query,
             )
@@ -339,7 +339,10 @@ class BrowseSourceViewModel(
     }
 
     fun openFilterSheet() {
-        setDialog(Dialog.Filter)
+        state.update {
+            val active = (it.listing as? Listing.Search)?.filters ?: source.getFilterList()
+            it.copy(filters = active.copyForEditing(), dialog = Dialog.Filter)
+        }
     }
 
     fun setDialog(dialog: Dialog?) {

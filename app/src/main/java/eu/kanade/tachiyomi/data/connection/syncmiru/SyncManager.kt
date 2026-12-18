@@ -22,6 +22,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.data.Database
 import tachiyomi.data.Episodes
 import tachiyomi.data.anime.AnimeMapper.mapAnime
@@ -45,15 +46,28 @@ internal suspend fun syncProviders(
     for (result in results) {
         currentCoroutineContext().ensureActive()
         if (result !== local.backup) {
+            val options = local.options
             // Preserve excluded remote data in the upload, but keep it out of this restore.
             apply(
                 result.copy(
-                    backupAnime = if (local.options.animeHistory) {
+                    backupAnime = if (options.animeHistory) {
                         result.backupAnime
                     } else {
                         result.backupAnime.map { it.copy(history = emptyList()) }
                     },
-                    backupPreferences = result.backupPreferences.filterNot { it.key in SyncPreferences.selectorKeys },
+                    backupPreferences = result.backupPreferences.takeIf { options.appSettings }.orEmpty()
+                        .filterNot {
+                            it.key in SyncPreferences.selectorKeys ||
+                                (!options.privateSettings && Preference.isPrivate(it.key))
+                        },
+                    backupSourcePreferences = result.backupSourcePreferences.takeIf { options.sourceSettings }.orEmpty()
+                        .mapNotNull { source ->
+                            val allowed = source.prefs.filterNot {
+                                !options.privateSettings &&
+                                    Preference.isPrivate(it.key)
+                            }
+                            allowed.takeIf { it.isNotEmpty() }?.let { source.copy(prefs = it) }
+                        },
                 ),
             )
         }

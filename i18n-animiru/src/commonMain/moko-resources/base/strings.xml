@@ -352,6 +352,9 @@
     <string name="am_label_sync_backup">Sync &amp; backup</string>
     <string name="am_more_tools_section">TOOLS &amp; MANAGEMENT</string>
     <string name="am_more_app_section">APP</string>
+    <string name="tracker_progress_sent">Progress sent: %1$s</string>
+    <string name="tracker_progress_queued">Progress queued for retry: %1$s</string>
+    <string name="tracker_progress_skipped">No progress sent: %1$s</string>
     <string name="download_source_unavailable">Source unavailable. Restore its extension and retry the download.</string>
     <string name="download_quality_unavailable">The selected quality is unavailable. Cancel the download and select a quality again.</string>
 </resources>

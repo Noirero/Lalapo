@@ -9,9 +9,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
-import logcat.LogPriority
 import tachiyomi.core.common.util.lang.toLong
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.subscribeToList
@@ -26,42 +24,45 @@ class EpisodeRepositoryImpl(
     private val database: Database,
 ) : EpisodeRepository {
 
-    override suspend fun addAll(episodes: List<Episode>): List<Episode> {
-        return try {
-            database.transactionWithResult {
-                episodes.map { episode ->
-                    val episodeId = database.episodesQueries.insertReturningId(
-                        episode.animeId,
-                        episode.url,
-                        episode.name,
-                        episode.scanlator,
-                        episode.seen,
-                        episode.bookmark,
-                        // AY -->
-                        episode.fillermark,
-                        // <-- AY
-                        episode.lastSecondSeen,
-                        // AY -->
-                        episode.totalSeconds,
-                        // <-- AY
-                        episode.episodeNumber,
-                        episode.sourceOrder,
-                        episode.dateFetch,
-                        episode.dateUpload,
-                        episode.version,
-                        // AY -->
-                        episode.summary,
-                        episode.previewUrl,
-                        // <-- AY
-                        episode.memo,
-                    )
-                        .awaitAsOne()
-                    episode.copy(id = episodeId)
-                }
+    override suspend fun reconcile(
+        added: List<Episode>,
+        updated: List<EpisodeUpdate>,
+        removedIds: List<Long>,
+    ): List<Episode> {
+        return database.transactionWithResult {
+            // Allocate new IDs before deleting rows so queued work cannot target a recycled ID.
+            val inserted = added.map { episode ->
+                val episodeId = database.episodesQueries.insertReturningId(
+                    episode.animeId,
+                    episode.url,
+                    episode.name,
+                    episode.scanlator,
+                    episode.seen,
+                    episode.bookmark,
+                    // AY -->
+                    episode.fillermark,
+                    // <-- AY
+                    episode.lastSecondSeen,
+                    // AY -->
+                    episode.totalSeconds,
+                    // <-- AY
+                    episode.episodeNumber,
+                    episode.sourceOrder,
+                    episode.dateFetch,
+                    episode.dateUpload,
+                    episode.version,
+                    // AY -->
+                    episode.summary,
+                    episode.previewUrl,
+                    // <-- AY
+                    episode.memo,
+                )
+                    .awaitAsOne()
+                episode.copy(id = episodeId)
             }
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
-            emptyList()
+            if (updated.isNotEmpty()) updateAll(updated)
+            if (removedIds.isNotEmpty()) database.episodesQueries.removeEpisodesWithIds(removedIds)
+            inserted
         }
     }
 
@@ -104,14 +105,6 @@ class EpisodeRepositoryImpl(
                     memo = episodeUpdate.memo?.let(MemoColumnAdapter::encode),
                 )
             }
-        }
-    }
-
-    override suspend fun removeEpisodesWithIds(episodeIds: List<Long>) {
-        try {
-            database.episodesQueries.removeEpisodesWithIds(episodeIds)
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
         }
     }
 
