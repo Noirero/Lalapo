@@ -24,12 +24,14 @@ import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.data.download.model.downloadQualityKey
 import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
 import eu.kanade.tachiyomi.data.notification.NotificationHandler
 import eu.kanade.tachiyomi.data.torrent.service.TorrentServerService
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.player.components.HosterState
 import eu.kanade.tachiyomi.ui.player.loader.EpisodeLoader
 import eu.kanade.tachiyomi.ui.player.loader.HosterLoader
 import eu.kanade.tachiyomi.util.storage.DiskUtil
@@ -40,7 +42,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,7 +54,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.transformLatest
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -63,7 +63,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
-import tachiyomi.core.common.util.lang.launchNow
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.createFileInCacheDir
@@ -147,12 +146,19 @@ class Downloader(
     @Volatile
     var isPaused: Boolean = false
 
-    init {
-        launchNow {
-            val episodes = async { store.restore() }
-            addAllToQueue(episodes.await())
+    private val restoreJob = scope.launch {
+        val restored = store.restore()
+        synchronized(this@Downloader) {
+            val current = _queueState.value
+            val episodes = restored.filter { row ->
+                store.contains(row.episode.id) && current.none { it.episode.id == row.episode.id }
+            }
+            episodes.forEach { it.status = Download.State.QUEUE }
+            _queueState.value = episodes + current
         }
     }
+
+    suspend fun awaitRestored() = restoreJob.join()
 
     /**
      * Starts the downloader. It doesn't do anything if it's already running or there isn't anything
@@ -236,7 +242,7 @@ class Downloader(
                     val activeDownloads = queue.asSequence()
                         // Ignore completed downloads, leave them in the queue
                         .filter { it.status.value <= Download.State.DOWNLOADING.value }
-                        .groupBy { it.source }
+                        .groupBy { it.anime.source }
                         .toList()
                         .take(parallelCount)
                         .map { (_, downloads) -> downloads.first() }
@@ -315,7 +321,7 @@ class Downloader(
         episodes: List<Episode>,
         autoStart: Boolean,
         // AY -->
-        changeDownloader: Boolean = false,
+        target: Download.Target = Download.Target.Default,
         video: Video? = null,
         // <-- AY
     ) {
@@ -333,7 +339,7 @@ class Downloader(
             // Filter out those already enqueued.
             .filter { episode -> queueState.value.none { it.episode.id == episode.id } }
             // Create a download for each one.
-            .map { Download(source, anime, it, changeDownloader, video) }
+            .map { Download(source, anime, it, target, video) }
             .toList()
 
         if (episodesToQueue.isNotEmpty()) {
@@ -371,8 +377,20 @@ class Downloader(
      * @param download the episode to be downloaded.
      */
     private suspend fun downloadEpisode(download: Download) {
+        sourceManager.isInitialized.first { it }
+        val source = sourceManager.get(download.anime.source) as? AnimeHttpSource
+        if (source == null) {
+            download.status = Download.State.ERROR
+            notifier.onError(
+                context.stringResource(AMMR.strings.download_source_unavailable),
+                download.episode.name,
+                download.anime.title,
+                download.anime.id,
+            )
+            return
+        }
         // AM (CUSTOM_INFORMATION) -->
-        val animeDir = provider.getAnimeDir(download.anime.ogTitle, download.source).getOrElse { e ->
+        val animeDir = provider.getAnimeDir(download.anime.ogTitle, source).getOrElse { e ->
             download.status = Download.State.ERROR
             notifier.onError(e.message, download.episode.name, download.anime.title, download.anime.id)
             return
@@ -385,7 +403,7 @@ class Downloader(
             download.episode.url,
         )
         try {
-            val internalDownload = downloadPreferences.useExternalDownloader.get() == download.changeDownloader
+            val internalDownload = download.target.usesInternal(downloadPreferences.useExternalDownloader.get())
             val filename = DiskUtil.buildValidFilename(download.episode.name)
             val tmpName = episodeDirname + TMP_DIR_SUFFIX
             val existing = animeDir.findFile(tmpName)
@@ -396,15 +414,26 @@ class Downloader(
                     context.stringResource(AMMR.strings.am_download_insufficient_space)
                 }
                 if (download.video == null) {
-                    val hosters = episodeLoader.value.getHosters(download.episode, download.anime, download.source)
+                    val hosters = episodeLoader.value.getHosters(download.episode, download.anime, source)
                     if (hosters.isEmpty()) error(context.stringResource(AYMR.strings.video_list_empty_error))
-                    download.video = hosterLoader.value.getBestVideo(download.source, hosters)
-                        ?: error(context.stringResource(AYMR.strings.video_list_empty_error))
+                    val qualityKey = download.qualityKey
+                    download.video = if (qualityKey == null) {
+                        hosterLoader.value.getBestVideo(source, hosters)
+                            ?: error(context.stringResource(AYMR.strings.video_list_empty_error))
+                    } else {
+                        val selected = hosters.flatMap {
+                            val state = episodeLoader.value.loadHosterVideos(source, it) as? HosterState.Ready
+                            state?.videoList.orEmpty()
+                        }.singleOrNull { it.downloadQualityKey() == qualityKey }
+                        selected?.let { hosterLoader.value.getResolvedVideo(source, it) }
+                            ?.takeIf { it.videoUrl.isNotBlank() }
+                            ?: error(context.stringResource(AMMR.strings.download_quality_unavailable))
+                    }
                 }
             }
             val tmpDir = existing ?: checkNotNull(animeDir.createDirectory(tmpName))
             if (!canFinalize) {
-                withIOContext { getOrDownloadVideoFile(download, tmpDir, internalDownload) }
+                withIOContext { getOrDownloadVideoFile(download, source, tmpDir, internalDownload) }
             }
             val finalDir = if (internalDownload || canFinalize) {
                 finalizeEpisode(animeDir, tmpDir, episodeDirname, filename)
@@ -443,6 +472,7 @@ class Downloader(
      */
     private suspend fun getOrDownloadVideoFile(
         download: Download,
+        source: AnimeHttpSource,
         tmpDir: UniFile,
         internalDownload: Boolean,
     ) {
@@ -483,15 +513,15 @@ class Downloader(
 
                         // Start and set http server if needed
                         if (video.usesHttpServer()) {
-                            httpServer = download.source.createHttpServer()
+                            httpServer = source.createHttpServer()
                             httpServer?.start()
                             download.video = download.video?.copyHttpServer(httpServer?.listeningPort ?: 0)
                         }
 
-                        downloadVideo(download, tmpDir, filename)
+                        downloadVideo(download, source, tmpDir, filename)
                     } else {
                         if (download.video!!.usesHttpServer()) {
-                            val (success, port) = MainActivity.startHttpServerService(context, download.source.id)
+                            val (success, port) = MainActivity.startHttpServerService(context, source.id)
                             if (!success) throw Exception("Failed to start server")
                             download.video = download.video!!.copyHttpServer(port)
                         }
@@ -503,7 +533,7 @@ class Downloader(
                         )
                         downloadVideoExternal(
                             video = download.video!!,
-                            source = download.source,
+                            source = source,
                             tmpDir = tmpDir,
                             filename = betterFileName,
                         )
@@ -533,6 +563,7 @@ class Downloader(
      */
     private suspend fun downloadVideo(
         download: Download,
+        source: AnimeHttpSource,
         tmpDir: UniFile,
         filename: String,
     ): UniFile {
@@ -541,9 +572,9 @@ class Downloader(
             val videoFile = tmpDir.createFile("$filename.tmp")!!
             try {
                 if (torrentPreferences.torrServerEnable.get() && isTorrent(download.video)) {
-                    torrentDownload(download, tmpDir, videoFile, filename)
+                    torrentDownload(download, source, tmpDir, videoFile, filename)
                 } else {
-                    ffmpegDownload(download, tmpDir, videoFile, filename)
+                    ffmpegDownload(download, source, tmpDir, videoFile, filename)
                 }
             } catch (e: Exception) {
                 videoFile.delete()
@@ -572,6 +603,7 @@ class Downloader(
 
     private suspend fun torrentDownload(
         download: Download,
+        source: AnimeHttpSource,
         tmpDir: UniFile,
         videoFile: UniFile,
         filename: String,
@@ -596,12 +628,13 @@ class Downloader(
         }
         val torrentUrl = torrentServerUtils.getTorrentPlayLink(currentTorrent, index)
         video.videoUrl = torrentUrl
-        ffmpegDownload(download, tmpDir, videoFile, filename)
+        ffmpegDownload(download, source, tmpDir, videoFile, filename)
     }
 
     // ffmpeg is always on safe mode
     private suspend fun ffmpegDownload(
         download: Download,
+        source: AnimeHttpSource,
         tmpDir: UniFile,
         videoFile: UniFile,
         filename: String,
@@ -610,7 +643,7 @@ class Downloader(
 
         val ffmpegFilename = { videoFile.uri.toFFmpegString(context) }
 
-        val headers = video.headers ?: download.source.headers
+        val headers = video.headers ?: source.headers
         val headerOptions = headers.joinToString("", "-headers '", "'") {
             "${it.first}: ${it.second}\r\n"
         }
@@ -883,60 +916,57 @@ class Downloader(
         return queueState.value.none { it.status.value <= Download.State.DOWNLOADING.value }
     }
 
+    @Synchronized
     private fun addAllToQueue(downloads: List<Download>) {
-        _queueState.update {
-            downloads.forEach { download ->
-                download.status = Download.State.QUEUE
-            }
-            store.addAll(downloads)
-            it + downloads
+        val current = _queueState.value
+        val added = downloads.distinctBy { it.episode.id }.filter { candidate ->
+            current.none { it.episode.id == candidate.episode.id }
         }
+        added.forEach { it.status = Download.State.QUEUE }
+        store.addAll(added)
+        _queueState.value = current + added
     }
 
+    @Synchronized
     private fun removeFromQueue(download: Download) {
-        _queueState.update {
-            store.remove(download)
-            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                download.status = Download.State.NOT_DOWNLOADED
-            }
-            it - download
+        if (_queueState.value.none { it === download }) return
+        store.remove(download)
+        if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+            download.status = Download.State.NOT_DOWNLOADED
         }
+        _queueState.value = _queueState.value.filterNot { it === download }
     }
 
     private inline fun removeFromQueueIf(predicate: (Download) -> Boolean) {
-        _queueState.update { queue ->
-            val downloads = queue.filter { predicate(it) }
-            store.removeAll(downloads)
-            downloads.forEach { download ->
-                if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                    download.status = Download.State.NOT_DOWNLOADED
-                }
+        val (removed, kept) = _queueState.value.partition(predicate)
+        removed.forEach { download ->
+            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+                download.status = Download.State.NOT_DOWNLOADED
             }
-            queue - downloads
         }
+        _queueState.value = kept
     }
 
+    @Synchronized
     fun removeFromQueue(episodes: List<Episode>) {
-        val episodeIds = episodes.map { it.id }
+        val episodeIds = episodes.mapTo(hashSetOf()) { it.id }
+        store.removeEpisodes(episodeIds)
         removeFromQueueIf { it.episode.id in episodeIds }
     }
 
+    @Synchronized
     fun removeFromQueue(anime: Anime) {
+        store.removeAnime(anime.id)
         removeFromQueueIf { it.anime.id == anime.id }
     }
 
+    @Synchronized
     private fun internalClearQueue() {
-        _queueState.update {
-            it.forEach { download ->
-                if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                    download.status = Download.State.NOT_DOWNLOADED
-                }
-            }
-            store.clear()
-            emptyList()
-        }
+        store.clear()
+        removeFromQueueIf { true }
     }
 
+    @Synchronized
     fun updateQueue(downloads: List<Download>) {
         val wasRunning = isRunning
 
@@ -947,8 +977,10 @@ class Downloader(
         }
 
         pause()
-        internalClearQueue()
-        addAllToQueue(downloads)
+        val ordered = (downloads + _queueState.value).distinctBy { it.episode.id }
+        ordered.forEach { it.status = Download.State.QUEUE }
+        store.addAll(ordered)
+        _queueState.value = ordered
 
         if (wasRunning) {
             start()

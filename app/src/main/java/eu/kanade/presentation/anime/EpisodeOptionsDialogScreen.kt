@@ -93,9 +93,9 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
+import eu.kanade.tachiyomi.data.download.model.Download.Target as DownloadTarget
 
 class EpisodeOptionsDialogScreen(
-    private val useExternalDownloader: Boolean,
     private val episodeTitle: String,
     private val episodeId: Long,
     private val animeId: Long,
@@ -117,7 +117,6 @@ class EpisodeOptionsDialogScreen(
         val showAllQualities by vm.showAllQualities.collectAsState()
 
         EpisodeOptionsDialog(
-            useExternalDownloader = useExternalDownloader,
             episodeTitle = episodeTitle,
             episode = episode,
             anime = anime,
@@ -407,7 +406,6 @@ class EpisodeOptionsDialogViewModel(
 
 @Composable
 fun EpisodeOptionsDialog(
-    useExternalDownloader: Boolean,
     episodeTitle: String,
     episode: Episode?,
     anime: Anime?,
@@ -463,7 +461,6 @@ fun EpisodeOptionsDialog(
             val hosterStateList = resultList.getOrNull()
             if (!hosterStateList.isNullOrEmpty()) {
                 VideoList(
-                    useExternalDownloader = useExternalDownloader,
                     episode = episode,
                     anime = anime,
                     showAllQualities = showAllQualities,
@@ -485,7 +482,6 @@ fun EpisodeOptionsDialog(
 
 @Composable
 private fun VideoList(
-    useExternalDownloader: Boolean,
     episode: Episode,
     anime: Anime,
     showAllQualities: Boolean,
@@ -518,19 +514,18 @@ private fun VideoList(
                     showDropdownArrow = true,
                 )
 
-                val downloadEpisode: (Boolean) -> Unit = {
+                val downloadEpisode: (DownloadTarget) -> Unit = {
                     downloadManager.downloadEpisodes(
                         anime,
                         listOf(episode),
-                        true,
-                        it,
-                        currentVideo,
+                        video = currentVideo,
+                        target = it,
                     )
                 }
 
                 QualityOptions(
-                    onDownloadClicked = { downloadEpisode(useExternalDownloader) },
-                    onExtDownloadClicked = { downloadEpisode(!useExternalDownloader) },
+                    onDownloadClicked = { downloadEpisode(DownloadTarget.Internal) },
+                    onExtDownloadClicked = { downloadEpisode(DownloadTarget.External) },
                     onCopyClicked = {
                         clipboardManager.setText(AnnotatedString(currentVideo.videoUrl))
                         scope.launch {

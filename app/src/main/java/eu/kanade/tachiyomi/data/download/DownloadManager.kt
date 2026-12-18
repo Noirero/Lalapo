@@ -64,7 +64,10 @@ class DownloadManager(
         get() = downloader.queueState
 
     // For use by DownloadService only
-    fun downloaderStart() = downloader.start()
+    suspend fun downloaderStart(): Boolean {
+        downloader.awaitRestored()
+        return downloader.start()
+    }
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
     val isDownloaderRunning
@@ -153,11 +156,18 @@ class DownloadManager(
         // AY -->
         alt: Boolean = false,
         video: Video? = null,
+        target: Download.Target = if (!alt) {
+            Download.Target.Default
+        } else if (downloadPreferences.useExternalDownloader.get()) {
+            Download.Target.Internal
+        } else {
+            Download.Target.External
+        },
         // <-- AY
     ) {
         // AY -->
         val filteredEpisodes = getEpisodesToDownload(episodes)
-        downloader.queueEpisodes(anime, filteredEpisodes, autoStart, alt, video)
+        downloader.queueEpisodes(anime, filteredEpisodes, autoStart, target, video)
         // <-- AY
     }
 

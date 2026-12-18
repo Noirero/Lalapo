@@ -77,7 +77,6 @@ fun AnimeUpdatesHalfTab(
             EpisodeOptionsDialogScreen.onDismissDialog = onDismissDialog
             NavigatorAdaptiveSheet(
                 screen = EpisodeOptionsDialogScreen(
-                    useExternalDownloader = viewModel.useExternalDownloader,
                     episodeTitle = dialog.episodeTitle,
                     episodeId = dialog.episodeId,
                     animeId = dialog.animeId,

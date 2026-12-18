@@ -5,9 +5,7 @@ import androidx.core.content.edit
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.download.model.Download
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import tachiyomi.domain.anime.interactor.GetAnime
@@ -36,7 +34,7 @@ class DownloadStore(
     /**
      * Counter used to keep the queue order.
      */
-    private var counter = 0
+    private var counter = entries().maxOfOrNull { it.order }?.plus(1) ?: 0
 
     /**
      * Adds a list of downloads to the store.
@@ -65,11 +63,17 @@ class DownloadStore(
      *
      * @param downloads the download to remove.
      */
-    fun removeAll(downloads: List<Download>) {
+    fun removeEpisodes(episodeIds: Collection<Long>) {
         preferences.edit {
-            downloads.forEach { remove(getKey(it)) }
+            episodeIds.forEach { remove(it.toString()) }
         }
     }
+
+    fun removeAnime(animeId: Long) {
+        removeEpisodes(entries().filter { it.animeId == animeId }.map { it.episodeId })
+    }
+
+    fun contains(episodeId: Long): Boolean = preferences.contains(episodeId.toString())
 
     /**
      * Removes all the downloads from the store.
@@ -92,28 +96,18 @@ class DownloadStore(
     /**
      * Returns the list of downloads to restore. It should be called in a background thread.
      */
-    fun restore(): List<Download> {
-        val objs = preferences.all
-            .mapNotNull { it.value as? String }
-            .mapNotNull { deserialize(it) }
-            .sortedBy { it.order }
+    private fun entries(): List<DownloadObject> = preferences.all
+        .mapNotNull { it.value as? String }
+        .mapNotNull { deserialize(it) }
 
-        val downloads = mutableListOf<Download>()
-        if (objs.isNotEmpty()) {
-            val cachedAnime = mutableMapOf<Long, Anime?>()
-            for ((animeId, episodeId) in objs) {
-                val anime = cachedAnime.getOrPut(animeId) {
-                    runBlocking { getAnime.await(animeId) }
-                } ?: continue
-                val source = sourceManager.get(anime.source) as? AnimeHttpSource ?: continue
-                val episode = runBlocking { getEpisode.await(episodeId) } ?: continue
-                downloads.add(Download(source, anime, episode))
-            }
+    suspend fun restore(): List<Download> {
+        val cachedAnime = mutableMapOf<Long, Anime?>()
+        return entries().sortedBy { it.order }.mapNotNull { entry ->
+            val anime = cachedAnime.getOrPut(entry.animeId) { getAnime.await(entry.animeId) } ?: return@mapNotNull null
+            val episode = getEpisode.await(entry.episodeId)?.takeIf { it.animeId == anime.id } ?: return@mapNotNull null
+            val source = sourceManager.getOrStub(anime.source)
+            Download(source, anime, episode, entry.target, qualityKey = entry.qualityKey)
         }
-
-        // Clear the store, downloads will be added again immediately.
-        clear()
-        return downloads
     }
 
     /**
@@ -122,7 +116,8 @@ class DownloadStore(
      * @param download the download to serialize.
      */
     private fun serialize(download: Download): String {
-        val obj = DownloadObject(download.anime.id, download.episode.id, counter++)
+        val obj =
+            DownloadObject(download.anime.id, download.episode.id, counter++, download.target, download.qualityKey)
         return json.encodeToString(obj)
     }
 
@@ -148,4 +143,10 @@ class DownloadStore(
  * @param order the order of the download in the queue.
  */
 @Serializable
-private data class DownloadObject(val animeId: Long, val episodeId: Long, val order: Int)
+internal data class DownloadObject(
+    val animeId: Long,
+    val episodeId: Long,
+    val order: Int,
+    val target: Download.Target = Download.Target.Default,
+    val qualityKey: String? = null,
+)
