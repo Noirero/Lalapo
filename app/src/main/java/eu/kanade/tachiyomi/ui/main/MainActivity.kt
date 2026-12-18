@@ -88,6 +88,7 @@ import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.ui.player.ExternalIntents
+import eu.kanade.tachiyomi.ui.player.ExternalSession
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.util.system.dpToPx
@@ -106,7 +107,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.app.di.AppGraph
@@ -320,23 +320,19 @@ class MainActivity : BaseActivity() {
         setSplashScreenExitAnimation(splashScreen)
 
         // AY -->
+        if (externalIntents.pending == null && savedInstanceState?.containsKey(SAVED_STATE_EPISODE_KEY) == true &&
+            savedInstanceState.containsKey(SAVED_STATE_ANIME_KEY)
+        ) {
+            externalIntents.pending = ExternalSession(
+                savedInstanceState.getLong(SAVED_STATE_ANIME_KEY),
+                savedInstanceState.getLong(SAVED_STATE_EPISODE_KEY),
+                savedInstanceState.getBoolean(SAVED_STATE_PRIVATE_KEY, true),
+            )
+        }
         externalPlayerResult = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult(),
         ) { result: ActivityResult ->
-            if (result.resultCode == RESULT_OK) {
-                val animeId = savedInstanceState?.getLong(SAVED_STATE_ANIME_KEY)
-                val episodeId = savedInstanceState?.getLong(SAVED_STATE_EPISODE_KEY)
-
-                if (animeId != null && episodeId != null) {
-                    runBlocking {
-                        externalIntents.initAnime(animeId, episodeId)
-                    }
-                }
-
-                // AM (DISCORD_RPC) -->
-                externalIntents.onActivityResult(this.applicationContext, result.data)
-                // <-- AM (DISCORD_RPC)
-            }
+            externalIntents.onActivityResult(applicationContext, result.data.takeIf { result.resultCode == RESULT_OK })
         }
         // <-- AY
     }
@@ -538,11 +534,10 @@ class MainActivity : BaseActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
 
-        externalIntents.animeId?.let {
-            outState.putLong(SAVED_STATE_ANIME_KEY, it)
-        }
-        externalIntents.episodeId?.let {
-            outState.putLong(SAVED_STATE_EPISODE_KEY, it)
+        externalIntents.pending?.let {
+            outState.putLong(SAVED_STATE_ANIME_KEY, it.animeId)
+            outState.putLong(SAVED_STATE_EPISODE_KEY, it.episodeId)
+            outState.putBoolean(SAVED_STATE_PRIVATE_KEY, it.privateAtLaunch)
         }
     }
     // <-- AY
@@ -566,6 +561,7 @@ class MainActivity : BaseActivity() {
         // AY -->
         const val SAVED_STATE_ANIME_KEY = "saved_state_anime_key"
         const val SAVED_STATE_EPISODE_KEY = "saved_state_episode_key"
+        private const val SAVED_STATE_PRIVATE_KEY = "saved_state_external_private"
 
         private var externalPlayerResult: ActivityResultLauncher<Intent>? = null
 
@@ -596,7 +592,17 @@ class MainActivity : BaseActivity() {
                     withUIContext { context.toast(e.message) }
                     null
                 } ?: return
-                externalPlayerResult?.launch(intent) ?: return
+                try {
+                    val launcher = externalPlayerResult
+                    if (launcher == null) {
+                        context.appGraph.externalIntents.pending = null
+                        return
+                    }
+                    launcher.launch(intent)
+                } catch (e: Exception) {
+                    context.appGraph.externalIntents.pending = null
+                    throw e
+                }
             } else {
                 context.startActivity(
                     PlayerActivity.newIntent(
