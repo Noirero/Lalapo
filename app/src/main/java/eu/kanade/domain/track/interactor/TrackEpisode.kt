@@ -9,6 +9,7 @@ import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.domain.track.store.DelayedTrackingStore.DelayedTrackingItem
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.util.system.isOnline
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import logcat.LogPriority
@@ -25,25 +26,25 @@ class TrackEpisode(
     private val delayedTrackingStore: DelayedTrackingStore,
 ) {
 
-    suspend fun await(context: Context, animeId: Long, episodeNumber: Double, retry: DelayedTrackingItem? = null) {
-        withNonCancellableContext {
-            val tracks = getTracks.await(animeId)
-            if (tracks.isEmpty()) return@withNonCancellableContext
+    enum class Delivery { Sent, Queued, Skipped }
 
-            tracks.mapNotNull { track ->
-                if (retry != null && !retry.matches(track)) return@mapNotNull null
-                val service = trackerManager.get(track.trackerId)
-                if (service == null || !service.isLoggedIn || episodeNumber <= track.lastEpisodeSeen) {
-                    return@mapNotNull null
-                }
-                if (!context.isOnline()) {
-                    delayedTrackingStore.add(track, episodeNumber)
-                    if (retry == null) DelayedTrackingUpdateJob.setupTask(context)
-                    return@mapNotNull null
-                }
-
+    suspend fun await(
+        context: Context,
+        animeId: Long,
+        episodeNumber: Double,
+        retry: DelayedTrackingItem? = null,
+    ): List<Pair<Long, Delivery>> = withNonCancellableContext {
+        val results = getTracks.await(animeId)
+            .filter { retry == null || retry.matches(it) }
+            .map { track ->
                 async {
-                    runCatching {
+                    val service = trackerManager.get(track.trackerId)
+                    val result = if (service == null || !service.isLoggedIn || episodeNumber <= track.lastEpisodeSeen) {
+                        Delivery.Skipped
+                    } else if (!context.isOnline()) {
+                        delayedTrackingStore.add(track, episodeNumber)
+                        Delivery.Queued
+                    } else {
                         try {
                             val refreshed = service.refresh(track.toDbTrack()).toDomainTrack(idRequired = true)!!
                             val progress = maxOf(episodeNumber, refreshed.lastEpisodeSeen)
@@ -55,19 +56,22 @@ class TrackEpisode(
                             delayedTrackingStore.remove(
                                 DelayedTrackingItem(DelayedTrackingStore.keyFor(track), track.id, progress),
                             )
+                            if (progress > refreshed.lastEpisodeSeen) Delivery.Sent else Delivery.Skipped
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             delayedTrackingStore.add(track, episodeNumber)
-                            if (retry == null) {
-                                DelayedTrackingUpdateJob.setupTask(context)
-                            }
-                            throw e
+                            logcat(LogPriority.WARN, e)
+                            Delivery.Queued
                         }
                     }
+                    track.trackerId to result
                 }
             }
-                .awaitAll()
-                .mapNotNull { it.exceptionOrNull() }
-                .forEach { logcat(LogPriority.WARN, it) }
+            .awaitAll()
+        if (retry == null && results.any { it.second == Delivery.Queued }) {
+            DelayedTrackingUpdateJob.setupTask(context)
         }
+        results
     }
 }
