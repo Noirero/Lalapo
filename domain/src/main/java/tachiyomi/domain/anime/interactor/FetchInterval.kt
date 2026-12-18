@@ -1,12 +1,14 @@
 package tachiyomi.domain.anime.interactor
 
 import dev.zacsweers.metro.Inject
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.daysUntil
-import kotlinx.datetime.toInstant
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.anime.model.AnimeUpdate
@@ -14,7 +16,6 @@ import tachiyomi.domain.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.episode.model.Episode
 import kotlin.math.absoluteValue
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 @Inject
@@ -43,9 +44,8 @@ class FetchInterval(
     }
 
     fun getWindow(localDateTime: LocalDate, timeZone: TimeZone): Pair<Long, Long> {
-        val today = localDateTime.atStartOfDayIn(timeZone)
-        val lowerBound = today - GRACE_PERIOD.days
-        val upperBound = today + GRACE_PERIOD.days
+        val lowerBound = localDateTime.minus(GRACE_PERIOD, DateTimeUnit.DAY).atStartOfDayIn(timeZone)
+        val upperBound = localDateTime.plus(GRACE_PERIOD, DateTimeUnit.DAY).atStartOfDayIn(timeZone)
         return Pair(lowerBound.toEpochMilliseconds(), upperBound.toEpochMilliseconds())
     }
 
@@ -95,7 +95,7 @@ class FetchInterval(
         return interval.coerceIn(1, MAX_INTERVAL)
     }
 
-    private fun calculateNextUpdate(
+    internal fun calculateNextUpdate(
         anime: Anime,
         interval: Int,
         dateTime: LocalDateTime,
@@ -107,16 +107,12 @@ class FetchInterval(
         }
 
         val instant = if (anime.lastUpdate > 0) Instant.fromEpochMilliseconds(anime.lastUpdate) else Clock.System.now()
-        val latestDate = instant.toLocalDateTime(timeZone).date.atStartOfDayIn(timeZone)
-
-        val daysSinceLatest = (dateTime.toInstant(timeZone) - latestDate).inWholeDays
-        val cycle = daysSinceLatest.floorDiv(
-            interval.absoluteValue.takeIf { interval < 0 }
-                ?: increaseInterval(interval, daysSinceLatest, increaseWhenOver = 10),
-        )
-
-        val offsetDays = ((cycle + 1) * interval.absoluteValue.toLong()).days
-        return latestDate.plus(offsetDays).toEpochMilliseconds()
+        val latestDate = instant.toLocalDateTime(timeZone).date
+        val daysSinceLatest = latestDate.daysUntil(dateTime.date).toLong()
+        val effectiveInterval = interval.absoluteValue.takeIf { interval < 0 }
+            ?: increaseInterval(interval, daysSinceLatest, increaseWhenOver = 10)
+        val offsetDays = (daysSinceLatest.floorDiv(effectiveInterval) + 1) * effectiveInterval
+        return latestDate.plus(offsetDays, DateTimeUnit.DAY).atStartOfDayIn(timeZone).toEpochMilliseconds()
     }
 
     private fun increaseInterval(delta: Int, daysSinceLatest: Long, increaseWhenOver: Int): Int {

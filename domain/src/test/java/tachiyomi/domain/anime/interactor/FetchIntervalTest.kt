@@ -8,6 +8,7 @@ import kotlinx.datetime.toInstant
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
+import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -27,6 +28,31 @@ class FetchIntervalTest {
     )
 
     private val fetchInterval = FetchInterval(mockk())
+
+    @Test
+    fun `backoff and manual intervals use the same cycle for division and multiplication`() {
+        val start = testTime.toInstant(testTimeZone)
+        val anime = Anime.create().copy(lastUpdate = start.toEpochMilliseconds())
+        val now = LocalDateTime.parse("2020-03-11T12:00:00")
+        val window = fetchInterval.getWindow(now.date, testTimeZone)
+        fun next(interval: Int) = fetchInterval.calculateNextUpdate(anime, interval, now, testTimeZone, window)
+
+        next(7) shouldBe (start + 84.days).toEpochMilliseconds()
+        next(-7) shouldBe (start + 77.days).toEpochMilliseconds()
+    }
+
+    @Test
+    fun `weekly predictions and grace days follow local midnight across daylight saving changes`() {
+        val zone = TimeZone.of("America/New_York")
+        fun midnight(date: String) = LocalDateTime.parse("${date}T00:00:00").toInstant(zone).toEpochMilliseconds()
+        val anime = Anime.create().copy(lastUpdate = midnight("2026-10-27"))
+        val now = LocalDateTime.parse("2026-11-01T12:00:00")
+        val window = fetchInterval.getWindow(now.date, zone)
+        window.second shouldBe midnight("2026-11-02")
+        fetchInterval.calculateNextUpdate(anime, 7, now, zone, window) shouldBe midnight("2026-11-03")
+        val spring = LocalDateTime.parse("2026-03-08T12:00:00")
+        fetchInterval.getWindow(spring.date, zone).second shouldBe midnight("2026-03-09")
+    }
 
     @Test
     fun `returns default interval of 7 days when not enough distinct days`() {
