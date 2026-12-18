@@ -42,11 +42,11 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
 
     @Inject private lateinit var securityPreferences: SecurityPreferences
 
-    private val notifier = SyncNotifier(context, securityPreferences)
-
     init {
         graph.inject(this)
     }
+
+    private val notifier = SyncNotifier(context, securityPreferences)
 
     override suspend fun doWork(): Result {
         if (tags.contains(TAG_AUTO)) {
