@@ -4,8 +4,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
+import eu.kanade.domain.anime.interactor.UpdateAnime
 import eu.kanade.tachiyomi.animesource.model.AnimeUpdateStrategy
 import eu.kanade.tachiyomi.animesource.model.FetchType
+import eu.kanade.tachiyomi.data.backup.models.BackupAnime
+import eu.kanade.tachiyomi.data.backup.restore.SeasonParents
+import eu.kanade.tachiyomi.data.backup.restore.restorers.AnimeRestorer
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import mihon.app.di.AppBindings
@@ -18,8 +22,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import tachiyomi.core.common.preference.AndroidPreferenceStore
 import tachiyomi.data.anime.AnimeRepositoryImpl
+import tachiyomi.data.anime.CustomAnimeRepositoryImpl
+import tachiyomi.data.episode.EpisodeRepositoryImpl
+import tachiyomi.data.track.TrackRepositoryImpl
+import tachiyomi.domain.anime.interactor.FetchInterval
+import tachiyomi.domain.anime.interactor.GetAnimeByUrlAndSourceId
+import tachiyomi.domain.anime.interactor.SetCustomAnimeInfo
+import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.track.interactor.GetTracks
+import tachiyomi.domain.track.interactor.InsertTrack
 
 @RunWith(AndroidJUnit4::class)
 class CategoryPickerBatchIntegrationTest {
@@ -163,6 +177,53 @@ class CategoryPickerBatchIntegrationTest {
         animeRepository.applyCategoryChanges(listOf(a), emptyMap())
 
         assertEquals(setOf(categoryId), memberships(a))
+    }
+
+    @Test
+    fun removingLastMembershipAdvancesSyncVersionOnlyOnce() = runBlocking {
+        val categoryId = category("Remove", sets.getSets().single().id)
+        val animeId = anime("test://remove")
+        database.animes_categoriesQueries.insert(animeId, categoryId)
+        val version = animeRepository.getAnimeById(animeId).version
+
+        repeat(2) {
+            animeRepository.applyCategoryChanges(listOf(animeId), mapOf(categoryId to false))
+            assertTrue(memberships(animeId).isEmpty())
+            assertEquals(version + 1, animeRepository.getAnimeById(animeId).version)
+        }
+    }
+
+    @Test
+    fun onlyAnExplicitSyncSnapshotMayClearTheLastMembership() = runBlocking {
+        val categoryId = category("Keep unless explicitly cleared", sets.getSets().single().id)
+        val url = "test://clear"
+        val animeId = anime(url)
+        database.animes_categoriesQueries.insert(animeId, categoryId)
+        val episodes = EpisodeRepositoryImpl(database)
+        val tracks = TrackRepositoryImpl(database)
+        val fetchInterval = FetchInterval(GetEpisodesByAnimeId(episodes))
+        val restorer = AnimeRestorer(
+            database,
+            GetCategories(CategoryRepositoryImpl(database)),
+            GetAnimeByUrlAndSourceId(animeRepository),
+            episodes,
+            UpdateAnime(animeRepository, fetchInterval),
+            GetTracks(tracks),
+            InsertTrack(tracks),
+            SetCustomAnimeInfo(CustomAnimeRepositoryImpl(context)),
+            fetchInterval,
+        )
+
+        val legacy = BackupAnime(1, url, title = url)
+        val cleared = legacy.copy(categoryMembershipComplete = true)
+        restorer.restore(legacy, emptyList(), null, SeasonParents(listOf(legacy)), applyEmptyCategories = true)
+        assertEquals(setOf(categoryId), memberships(animeId))
+        restorer.restore(cleared, emptyList(), null, SeasonParents(listOf(cleared)), applyEmptyCategories = false)
+        assertEquals(setOf(categoryId), memberships(animeId))
+        repeat(2) {
+            restorer.restore(cleared, emptyList(), null, SeasonParents(listOf(cleared)), applyEmptyCategories = true)
+            assertTrue(memberships(animeId).isEmpty())
+        }
     }
 
     @Test

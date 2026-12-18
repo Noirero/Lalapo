@@ -107,17 +107,26 @@ abstract class SyncService(
         val localAnimeMap = localAnimeListSafe.associateBy { animeCompositeKey(it) }
         val remoteAnimeMap = remoteAnimeListSafe.associateBy { animeCompositeKey(it) }
 
-        val localCategoriesMapByOrder = localCategories.associateBy { it.order }
-        val remoteCategoriesMapByOrder = remoteCategories.associateBy { it.order }
+        val localCategoriesMapByOrder = localCategories.groupBy { it.order }
+        val remoteCategoriesMapByOrder = remoteCategories.groupBy { it.order }
         val mergedCategoriesMapByName = mergedCategories.associateBy { it.name }
 
-        fun updateCategories(theAnime: BackupAnime, theMap: Map<Long, BackupCategory>): BackupAnime {
+        fun updateCategories(theAnime: BackupAnime, theMap: Map<Long, List<BackupCategory>>): BackupAnime {
             return theAnime.copy(
-                categories = theAnime.categories.mapNotNull {
-                    theMap[it]?.let { category ->
-                        mergedCategoriesMapByName[category.name]?.order
+                categories = theAnime.categories.distinct().map { order ->
+                    val category = requireNotNull(theMap[order]?.singleOrNull()) {
+                        "Sync snapshot has missing or ambiguous category membership"
                     }
+                    mergedCategoriesMapByName.getValue(category.name).order
                 },
+            )
+        }
+
+        fun withFallbackCategories(winner: BackupAnime, fallback: BackupAnime): BackupAnime {
+            if (winner.categoryMembershipComplete || winner.categories.isNotEmpty()) return winner
+            return winner.copy(
+                categories = fallback.categories,
+                categoryMembershipComplete = fallback.categoryMembershipComplete,
             )
         }
 
@@ -134,27 +143,25 @@ abstract class SyncService(
                 local != null && remote == null -> updateCategories(local, localCategoriesMapByOrder)
                 local == null && remote != null -> updateCategories(remote, remoteCategoriesMapByOrder)
                 local != null && remote != null -> {
+                    val localMapped = updateCategories(local, localCategoriesMapByOrder)
+                    val remoteMapped = updateCategories(remote, remoteCategoriesMapByOrder)
                     // Compare versions to decide which anime to keep
                     if (local.version >= remote.version) {
                         logcat(
                             LogPriority.DEBUG,
                             logTag,
                         ) { "Keeping local version of ${local.title} with merged episodes." }
-                        updateCategories(
-                            local.copy(
-                                episodes = mergeEpisodes(local.episodes, remote.episodes),
-                                history = if (syncHistory) local.history else remote.history,
-                            ),
-                            localCategoriesMapByOrder,
+                        withFallbackCategories(localMapped, remoteMapped).copy(
+                            episodes = mergeEpisodes(local.episodes, remote.episodes),
+                            history = if (syncHistory) local.history else remote.history,
                         )
                     } else {
                         logcat(
                             LogPriority.DEBUG,
                             logTag,
                         ) { "Keeping remote version of ${remote.title} with merged episodes." }
-                        updateCategories(
-                            remote.copy(episodes = mergeEpisodes(local.episodes, remote.episodes)),
-                            remoteCategoriesMapByOrder,
+                        withFallbackCategories(remoteMapped, localMapped).copy(
+                            episodes = mergeEpisodes(local.episodes, remote.episodes),
                         )
                     }
                 }
@@ -245,37 +252,14 @@ abstract class SyncService(
         localCategoriesList: List<BackupCategory>?,
         remoteCategoriesList: List<BackupCategory>?,
     ): List<BackupCategory> {
-        if (localCategoriesList == null) return remoteCategoriesList ?: emptyList()
-        if (remoteCategoriesList == null) return localCategoriesList
-        val localCategoriesMap = localCategoriesList.associateBy { it.name }
-        val remoteCategoriesMap = remoteCategoriesList.associateBy { it.name }
+        val categories = (remoteCategoriesList.orEmpty() + localCategoriesList.orEmpty())
+            .groupBy { it.name }.values.map { sameName -> sameName.maxBy { it.order } }
+            .sortedWith(compareBy({ it.order }, { it.name }))
+        if (categories.map { it.order }.distinct().size == categories.size) return categories
 
-        val mergedCategoriesMap = mutableMapOf<String, BackupCategory>()
-
-        localCategoriesMap.forEach { (name, localCategory) ->
-            val remoteCategory = remoteCategoriesMap[name]
-            if (remoteCategory != null) {
-                // Compare and merge local and remote categories
-                val mergedCategory = if (localCategory.order > remoteCategory.order) {
-                    localCategory
-                } else {
-                    remoteCategory
-                }
-                mergedCategoriesMap[name] = mergedCategory
-            } else {
-                // If the category is only in the local list, add it to the merged list
-                mergedCategoriesMap[name] = localCategory
-            }
+        return categories.mapIndexed { index, category ->
+            BackupCategory(category.name, index.toLong(), category.id, category.flags)
         }
-
-        // Add any categories from the remote list that are not in the local list
-        remoteCategoriesMap.forEach { (name, remoteCategory) ->
-            if (!mergedCategoriesMap.containsKey(name)) {
-                mergedCategoriesMap[name] = remoteCategory
-            }
-        }
-
-        return mergedCategoriesMap.values.toList()
     }
 
     private fun mergeAnimeSourcesLists(

@@ -163,6 +163,7 @@ class BackupRestorer(
                     backup.backupAnime,
                     if (options.categories) backup.backupCategories else emptyList(),
                     restoreCategoriesJob,
+                    applyEmptyCategories = isSync && options.categories,
                 )
             }
             if (options.extensionStores) {
@@ -201,6 +202,7 @@ class BackupRestorer(
         backupAnimes: List<BackupAnime>,
         backupCategories: List<BackupCategory>,
         categoriesRestoreJob: Job?,
+        applyEmptyCategories: Boolean,
     ) = launch {
         categoriesRestoreJob?.join()
         val parents = SeasonParents(backupAnimes)
@@ -211,7 +213,13 @@ class BackupRestorer(
                     database.transaction {
                         chunk.forEach {
                             ensureActive()
-                            animeRestorer.restore(it, backupCategories, it.getCustomAnimeInfo(), parents)
+                            animeRestorer.restore(
+                                it,
+                                backupCategories,
+                                it.getCustomAnimeInfo(),
+                                parents,
+                                applyEmptyCategories,
+                            )
                         }
                     }
                     true
@@ -228,7 +236,13 @@ class BackupRestorer(
                         ensureActive()
 
                         try {
-                            animeRestorer.restore(it, backupCategories, it.getCustomAnimeInfo(), parents)
+                            animeRestorer.restore(
+                                it,
+                                backupCategories,
+                                it.getCustomAnimeInfo(),
+                                parents,
+                                applyEmptyCategories,
+                            )
                         } catch (e: Exception) {
                             ensureActive()
                             val sourceName = sourceMapping[it.source] ?: it.source.toString()

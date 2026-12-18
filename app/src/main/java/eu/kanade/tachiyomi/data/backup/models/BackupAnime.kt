@@ -71,6 +71,8 @@ data class BackupAnime(
     @ProtoNumber(505) var seasonNumber: Double = -1.0,
     @ProtoNumber(506) var seasonSourceOrder: Long = 0,
     @ProtoNumber(507) var fetchType: FetchType = FetchType.Episodes,
+    // Sync only: an omitted list in an older snapshot did not mean "uncategorized".
+    @ProtoNumber(508) val categoryMembershipComplete: Boolean = false,
     // <-- AY
 ) {
     fun getAnimeImpl(): Anime {

@@ -122,10 +122,17 @@ class AnimeRepositoryImpl(
 
     override suspend fun setAnimeCategories(animeId: Long, categoryIds: List<Long>) {
         database.transaction {
-            database.animes_categoriesQueries.deleteAnimeCategoryByAnimeId(animeId)
-            categoryIds.forEach { categoryId ->
+            val target = categoryIds.toSet()
+            val previous = database.categoriesQueries.getCategoriesByAnimeId(animeId).awaitAsList()
+                .mapTo(hashSetOf()) { it.id }
+            val removed = previous - target
+            removed.forEach { categoryId ->
+                database.animes_categoriesQueries.deleteOneMembership(animeId, categoryId)
+            }
+            (target - previous).forEach { categoryId ->
                 database.animes_categoriesQueries.insert(animeId, categoryId)
             }
+            if (removed.isNotEmpty()) database.animes_categoriesQueries.bumpMembershipVersion(animeId)
         }
     }
 
@@ -154,14 +161,18 @@ class AnimeRepositoryImpl(
                 // This query includes hidden categories and membership from every Set.
                 val previous = database.categoriesQueries.getCategoriesByAnimeId(animeId).awaitAsList()
                     .mapTo(hashSetOf()) { it.id }
+                var removed = false
                 categoryChanges.forEach { (categoryId, checked) ->
                     when {
                         checked && categoryId !in previous ->
                             database.animes_categoriesQueries.insert(animeId, categoryId)
-                        !checked && categoryId in previous ->
+                        !checked && categoryId in previous -> {
                             database.animes_categoriesQueries.deleteOneMembership(animeId, categoryId)
+                            removed = true
+                        }
                     }
                 }
+                if (removed) database.animes_categoriesQueries.bumpMembershipVersion(animeId)
                 if (addToLibrary) {
                     database.animesQueries.addAnimeToLibraryFromPicker(System.currentTimeMillis(), animeId)
                 }

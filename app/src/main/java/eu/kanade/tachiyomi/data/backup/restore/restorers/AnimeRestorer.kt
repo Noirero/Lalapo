@@ -72,6 +72,7 @@ class AnimeRestorer(
         // AY -->
         parents: SeasonParents,
         // <-- AY
+        applyEmptyCategories: Boolean,
     ) {
         database.transaction {
             val dbAnime = findExistingAnime(backupAnime)
@@ -88,6 +89,7 @@ class AnimeRestorer(
                 episodes = backupAnime.episodes,
                 categories = backupAnime.categories,
                 backupCategories = backupCategories,
+                clearCategories = applyEmptyCategories && backupAnime.categoryMembershipComplete,
                 history = backupAnime.history,
                 tracks = backupAnime.tracking,
                 excludedScanlators = backupAnime.excludedScanlators,
@@ -342,6 +344,7 @@ class AnimeRestorer(
         episodes: List<BackupEpisode>,
         categories: List<Long>,
         backupCategories: List<BackupCategory>,
+        clearCategories: Boolean,
         history: List<BackupHistory>,
         tracks: List<BackupTracking>,
         excludedScanlators: List<String>,
@@ -349,7 +352,7 @@ class AnimeRestorer(
         customInfo: CustomAnimeInfo?,
         // <-- AM (CUSTOM_INFORMATION)
     ): Anime {
-        restoreCategories(anime, categories, backupCategories)
+        restoreCategories(anime, categories, backupCategories, clearCategories)
         restoreEpisodes(anime, episodes)
         restoreTracking(anime, tracks)
         restoreHistory(anime, history)
@@ -371,27 +374,28 @@ class AnimeRestorer(
         anime: Anime,
         categories: List<Long>,
         backupCategories: List<BackupCategory>,
+        clearCategories: Boolean,
     ) {
+        if (categories.isEmpty() && !clearCategories) return
         val dbCategories = getCategories.await()
-        val dbCategoriesByName = dbCategories.associateBy { it.name }
+        val dbCategoriesByName = dbCategories.groupBy { it.name }
+        val backupCategoriesByOrder = backupCategories.groupBy { it.order }
 
-        val backupCategoriesByOrder = backupCategories.associateBy { it.order }
-
-        val animeCategoriesToUpdate = categories.mapNotNull { backupCategoryOrder ->
-            backupCategoriesByOrder[backupCategoryOrder]?.let { backupCategory ->
-                dbCategoriesByName[backupCategory.name]?.let { dbCategory ->
-                    Pair(anime.id, dbCategory.id)
-                }
+        val desired = categories.map { order ->
+            val name = backupCategoriesByOrder[order]?.singleOrNull()?.name
+            val id = name?.let { dbCategoriesByName[it]?.singleOrNull()?.id }
+            if (id == null) {
+                if (clearCategories) error("Cannot resolve a category in the sync snapshot")
+                return // An incomplete legacy mapping must not erase memberships.
             }
+            id
+        }.toSet()
+        val current = getCategories.await(anime.id).mapTo(hashSetOf()) { it.id }
+        for (id in current - desired) {
+            database.animes_categoriesQueries.deleteOneMembership(anime.id, id)
         }
-
-        if (animeCategoriesToUpdate.isNotEmpty()) {
-            database.transaction {
-                database.animes_categoriesQueries.deleteAnimeCategoryByAnimeId(anime.id)
-                animeCategoriesToUpdate.forEach { (animeId, categoryId) ->
-                    database.animes_categoriesQueries.insert(animeId, categoryId)
-                }
-            }
+        for (id in desired - current) {
+            database.animes_categoriesQueries.insert(anime.id, id)
         }
     }
 
