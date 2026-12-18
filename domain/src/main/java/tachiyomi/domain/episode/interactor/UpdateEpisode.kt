@@ -1,6 +1,7 @@
 package tachiyomi.domain.episode.interactor
 
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.episode.model.EpisodeUpdate
@@ -19,11 +20,15 @@ class UpdateEpisode(
         }
     }
 
-    suspend fun awaitAll(episodeUpdates: List<EpisodeUpdate>) {
-        try {
+    suspend fun awaitAll(episodeUpdates: List<EpisodeUpdate>): Boolean {
+        return try {
             episodeRepository.updateAll(episodeUpdates)
+            true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
+            false
         }
     }
 }

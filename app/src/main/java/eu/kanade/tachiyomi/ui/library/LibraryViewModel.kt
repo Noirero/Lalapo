@@ -19,6 +19,7 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.episode.interactor.SetSeenStatus
 import eu.kanade.presentation.anime.DownloadAction
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
+import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.cache.BackgroundCache
@@ -30,6 +31,7 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.util.episode.getNextUnseen
 import eu.kanade.tachiyomi.util.removeBackgrounds
 import eu.kanade.tachiyomi.util.removeCovers
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +57,7 @@ import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.anime.interactor.GetLibraryAnime
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.anime.model.AnimeUpdate
@@ -605,20 +608,32 @@ class LibraryViewModel(
      * Queues the amount specified of unseen episodes from the list of selected anime
      */
     fun performDownloadAction(action: DownloadAction) {
+        val targets = episodeTargets()
+        if (targets.isEmpty()) return
         when (action) {
-            DownloadAction.NEXT_1_EPISODE -> downloadNextEpisodes(1)
-            DownloadAction.NEXT_5_EPISODES -> downloadNextEpisodes(5)
-            DownloadAction.NEXT_10_EPISODES -> downloadNextEpisodes(10)
-            DownloadAction.NEXT_25_EPISODES -> downloadNextEpisodes(25)
-            DownloadAction.UNSEEN_EPISODES -> downloadNextEpisodes(null)
-            DownloadAction.BOOKMARKED_EPISODES -> downloadBookmarkedEpisodes()
+            DownloadAction.NEXT_1_EPISODE -> downloadNextEpisodes(targets, 1)
+            DownloadAction.NEXT_5_EPISODES -> downloadNextEpisodes(targets, 5)
+            DownloadAction.NEXT_10_EPISODES -> downloadNextEpisodes(targets, 10)
+            DownloadAction.NEXT_25_EPISODES -> downloadNextEpisodes(targets, 25)
+            DownloadAction.UNSEEN_EPISODES -> downloadNextEpisodes(targets, null)
+            DownloadAction.BOOKMARKED_EPISODES -> downloadBookmarkedEpisodes(targets)
         }
 
-        clearSelection()
+        finishSelection(targets.map { it.id })
     }
 
-    private fun downloadNextEpisodes(amount: Int?) {
-        val animes = selectedAnime
+    private fun episodeTargets(): List<Anime> {
+        val (parents, targets) = selectedAnime.partition { it.fetchType == FetchType.Seasons }
+        if (parents.isNotEmpty()) preferences.context.toast(AMMR.strings.open_season_for_episode_action)
+        return targets
+    }
+
+    private fun finishSelection(completed: List<Long>) {
+        lastSelectionCategory = null
+        selection.update { it - completed.toSet() }
+    }
+
+    private fun downloadNextEpisodes(animes: List<Anime>, amount: Int?) {
         viewModelScope.launchNonCancellable {
             animes.forEach { anime ->
                 val episodes = getNextEpisodes.await(anime.id)
@@ -641,8 +656,7 @@ class LibraryViewModel(
         }
     }
 
-    private fun downloadBookmarkedEpisodes() {
-        val animes = selectedAnime
+    private fun downloadBookmarkedEpisodes(animes: List<Anime>) {
         viewModelScope.launchNonCancellable {
             animes.forEach { anime ->
                 val episodes = getBookmarkedEpisodesByAnimeId.await(anime.id)
@@ -667,16 +681,15 @@ class LibraryViewModel(
      * Marks animes' episodes seen status.
      */
     fun markSeenSelection(seen: Boolean) {
-        val selection = selectedAnime
+        val targets = episodeTargets()
+        if (targets.isEmpty()) return
         viewModelScope.launchNonCancellable {
-            selection.forEach { anime ->
-                setSeenStatus.await(
-                    anime = anime,
-                    seen = seen,
-                )
+            val completed = targets.filter { setSeenStatus.await(it, seen).completed }.map { it.id }
+            withUIContext {
+                finishSelection(completed)
+                if (completed.size != targets.size) preferences.context.toast(AMMR.strings.episode_update_failed)
             }
         }
-        clearSelection()
     }
 
     /**
