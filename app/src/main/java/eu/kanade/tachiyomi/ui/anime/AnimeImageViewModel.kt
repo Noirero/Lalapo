@@ -50,6 +50,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.source.local.image.LocalBackgroundManager
 import tachiyomi.source.local.image.LocalCoverManager
+import tachiyomi.source.local.isLocal
 import kotlin.time.Duration.Companion.seconds
 
 @AssistedInject
@@ -180,51 +181,53 @@ class AnimeImageViewModel(
      * @param context Context.
      * @param data uri of the image resource.
      */
-    fun editImage(context: Context, data: Uri) {
-        val anime = state.value ?: return
+    fun editImage(context: Context, data: Uri, cover: Boolean) {
         viewModelScope.launchIO {
-            context.contentResolver.openInputStream(data)?.use {
-                try {
-                    if (isCover) {
+            try {
+                val anime = checkNotNull(getAnime.await(animeId))
+                check(anime.isLocal() || anime.favorite)
+                checkNotNull(context.contentResolver.openInputStream(data)).use {
+                    if (cover) {
                         anime.editCover(coverManager, it, updateAnime, coverCache)
                     } else {
-                        // AY -->
                         anime.editBackground(backgroundManager, it, updateAnime, backgroundCache)
-                        // <-- AY
                     }
-                    notifyImageUpdated(context)
-                } catch (e: Exception) {
-                    notifyFailedImageUpdate(context, e)
                 }
+                notifyImageUpdated(context, cover)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notifyFailedImageUpdate(context, cover, e)
             }
         }
     }
 
     fun deleteCustomImage(context: Context) {
+        val cover = isCover
         viewModelScope.launchIO {
             try {
-                if (isCover) {
-                    coverCache.deleteCustomCover(animeId)
-                    updateAnime.awaitUpdateCoverLastModified(animeId)
+                if (cover) {
+                    check(coverCache.deleteCustomCover(animeId))
+                    check(updateAnime.awaitUpdateCoverLastModified(animeId))
                 } else {
-                    backgroundCache.deleteCustomBackground(animeId)
-                    updateAnime.awaitUpdateBackgroundLastModified(animeId)
+                    check(backgroundCache.deleteCustomBackground(animeId))
+                    check(updateAnime.awaitUpdateBackgroundLastModified(animeId))
                 }
-                notifyImageUpdated(context)
+                notifyImageUpdated(context, cover)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                notifyFailedImageUpdate(context, e)
+                notifyFailedImageUpdate(context, cover, e)
             }
         }
     }
 
-    private fun notifyImageUpdated(context: Context) {
-        // AY -->
-        val updatedStringResource = if (isCover) {
+    private fun notifyImageUpdated(context: Context, cover: Boolean) {
+        val updatedStringResource = if (cover) {
             MR.strings.cover_updated
         } else {
             AYMR.strings.background_updated
         }
-        // <-- AY
         viewModelScope.launch {
             snackbarHostState.showSnackbar(
                 context.stringResource(updatedStringResource),
@@ -233,20 +236,18 @@ class AnimeImageViewModel(
         }
     }
 
-    private fun notifyFailedImageUpdate(context: Context, e: Throwable) {
-        // AY -->
-        val updateFailedStringResource = if (isCover) {
+    private fun notifyFailedImageUpdate(context: Context, cover: Boolean, e: Throwable) {
+        val updateFailedStringResource = if (cover) {
             MR.strings.notification_cover_update_failed
         } else {
             AYMR.strings.notification_background_update_failed
         }
-        // <-- AY
+        logcat(LogPriority.ERROR) { "Cannot update artwork: ${e.javaClass.simpleName}" }
         viewModelScope.launch {
             snackbarHostState.showSnackbar(
                 context.stringResource(updateFailedStringResource),
                 withDismissAction = true,
             )
-            logcat(LogPriority.ERROR, e)
         }
     }
 }

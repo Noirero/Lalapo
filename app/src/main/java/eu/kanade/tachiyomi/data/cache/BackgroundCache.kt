@@ -66,9 +66,7 @@ class BackgroundCache(private val context: Context) {
      */
     @Throws(IOException::class)
     fun setCustomBackgroundToCache(anime: Anime, inputStream: InputStream) {
-        getCustomBackgroundFile(anime.id).outputStream().use {
-            inputStream.copyTo(it)
-        }
+        getCustomBackgroundFile(anime.id).replaceArtwork(inputStream)
     }
 
     /**

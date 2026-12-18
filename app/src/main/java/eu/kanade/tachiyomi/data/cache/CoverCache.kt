@@ -65,9 +65,7 @@ class CoverCache(private val context: Context) {
      */
     @Throws(IOException::class)
     fun setCustomCoverToCache(anime: Anime, inputStream: InputStream) {
-        getCustomCoverFile(anime.id).outputStream().use {
-            inputStream.copyTo(it)
-        }
+        getCustomCoverFile(anime.id).replaceArtwork(inputStream)
     }
 
     /**

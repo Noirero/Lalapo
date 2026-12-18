@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -72,9 +73,11 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
+import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.source.local.isLocal
 
 class AnimeScreen(
     private val animeId: Long,
@@ -372,9 +375,11 @@ class AnimeScreen(
                 }
                 val anime by vm.state.collectAsStateWithLifecycle()
                 if (anime != null) {
+                    var editingCover by rememberSaveable(animeId) { mutableStateOf<Boolean?>(null) }
                     val getContent = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
-                        if (it == null) return@rememberLauncherForActivityResult
-                        vm.editImage(context, it)
+                        val cover = editingCover
+                        editingCover = null
+                        if (it != null && cover != null) vm.editImage(context, it, cover)
                     }
                     AnimeImagesDialog(
                         anime = anime!!,
@@ -390,7 +395,14 @@ class AnimeScreen(
                         onSaveClick = { vm.saveImage(context) },
                         onEditClick = {
                             when (it) {
-                                EditCoverAction.EDIT -> getContent.launch("image/*")
+                                EditCoverAction.EDIT -> {
+                                    if (anime!!.isLocal() || anime!!.favorite) {
+                                        editingCover = vm.pagerState.currentPage != 1
+                                        getContent.launch("image/*")
+                                    } else {
+                                        context.toast(MR.strings.notification_first_add_to_library)
+                                    }
+                                }
                                 EditCoverAction.DELETE -> vm.deleteCustomImage(context)
                             }
                         },
