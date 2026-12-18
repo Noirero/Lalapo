@@ -45,6 +45,8 @@ class ExtensionInstallActivity : Activity() {
             // Either install package can't be found (probably bots) or there's a security exception
             // with the download manager. Nothing we can workaround.
             toast(error.message)
+            checkInstallationResult(RESULT_FIRST_USER)
+            finish()
         }
     }
 

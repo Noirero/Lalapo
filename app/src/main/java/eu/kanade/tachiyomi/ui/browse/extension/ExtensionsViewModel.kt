@@ -25,15 +25,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onCompletion
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.util.lang.launchIO
@@ -168,36 +165,34 @@ class ExtensionsViewModel(
     }
 
     fun installExtension(extension: Extension.Available) {
-        viewModelScope.launchIO {
+        viewModelScope.launch {
+            if (currentDownloads.value[extension.pkgName]?.isCompleted() == false) return@launch
             extensionManager.installExtension(extension).collectToInstallUpdate(extension)
         }
     }
 
     fun updateExtension(extension: Extension.Installed) {
-        viewModelScope.launchIO {
+        viewModelScope.launch {
+            if (currentDownloads.value[extension.pkgName]?.isCompleted() == false) return@launch
             extensionManager.updateExtension(extension).collectToInstallUpdate(extension)
         }
     }
 
     fun cancelInstallUpdateExtension(extension: Extension) {
         extensionManager.cancelInstallUpdateExtension(extension)
-        removeDownloadState(extension)
     }
 
-    private fun addDownloadState(extension: Extension, installStep: InstallStep) {
-        currentDownloads.update { it + Pair(extension.pkgName, installStep) }
+    private suspend fun Flow<InstallStep>.collectToInstallUpdate(extension: Extension) {
+        firstOrNull { step ->
+            currentDownloads.update {
+                when (step) {
+                    InstallStep.Idle, InstallStep.Installed -> it - extension.pkgName
+                    else -> it + (extension.pkgName to step)
+                }
+            }
+            step.isCompleted()
+        }
     }
-
-    private fun removeDownloadState(extension: Extension) {
-        currentDownloads.update { it - extension.pkgName }
-    }
-
-    private suspend fun Flow<InstallStep>.collectToInstallUpdate(extension: Extension) =
-        this
-            .onEach { installStep -> addDownloadState(extension, installStep) }
-            .takeWhile { installStep -> installStep != InstallStep.Installed }
-            .onCompletion { removeDownloadState(extension) }
-            .collect()
 
     fun uninstallExtension(extension: Extension) {
         extensionManager.uninstallExtension(extension)

@@ -24,6 +24,10 @@ class PackageInstallerInstaller(private val service: Service) : Installer(servic
 
     private val packageActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            val (entry, sessionId) = activeSession ?: return
+            if (getActiveEntry() != entry || intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != sessionId) {
+                return
+            }
             when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                     val userAction = intent.getParcelableExtraCompat<Intent>(Intent.EXTRA_INTENT)

@@ -10,21 +10,26 @@ import eu.kanade.tachiyomi.extension.installer.Installer
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.isPackageInstalled
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The installer which installs, updates and uninstalls the extensions.
@@ -39,8 +44,16 @@ class ExtensionInstaller(
 ) {
 
     private val scope = CoroutineScope(Dispatchers.IO)
-    private val activeJobs = mutableMapOf<String, Job>()
-    private val activeSteps = mutableMapOf<Long, MutableStateFlow<InstallStep>>()
+
+    private class Operation {
+        val id = nextId.incrementAndGet()
+        val step = MutableStateFlow(InstallStep.Pending)
+        lateinit var job: Job
+        var call: Call? = null
+        var cancelRequested = false
+    }
+
+    private val active = mutableMapOf<String, Operation>()
     private val extensionInstaller = basePreferences.extensionInstaller
 
     private val httpClient: OkHttpClient = networkHelper.client
@@ -53,52 +66,58 @@ class ExtensionInstaller(
      * @param extension The extension to install.
      * @param isUpdateForPrivatelyInstalled If this is an update for a privately installed extension
      */
+    @Synchronized
     fun downloadAndInstall(
         url: String,
         extension: Extension,
         isUpdateForPrivatelyInstalled: Boolean = false,
     ): Flow<InstallStep> {
-        val downloadId = extension.pkgName.hashCode().toLong()
-        cancelInstall(extension.pkgName)
-
-        val step = MutableStateFlow(InstallStep.Pending)
-        activeSteps[downloadId] = step
-
-        val job = scope.launch {
-            val tmpFile = File(context.cacheDir, "extension_${extension.pkgName}.apk")
+        val pkg = extension.pkgName
+        active[pkg]?.takeIf { it.step.value == InstallStep.Installing }?.let { return it.step.asStateFlow() }
+        cancelInstall(pkg)
+        val operation = Operation()
+        active[pkg] = operation
+        operation.job = scope.launch(start = CoroutineStart.LAZY) {
+            val tmpFile = File(context.cacheDir, "extension_${operation.id}.apk")
+            var handedOff = false
             try {
-                step.value = InstallStep.Downloading
                 val request = Request.Builder().url(url).build()
-                val response = httpClient.newCall(request).execute()
-
-                if (!response.isSuccessful) {
-                    throw Exception("Failed to download extension")
+                val call = httpClient.newCall(request)
+                synchronized(this@ExtensionInstaller) {
+                    ensureActive()
+                    operation.call = call
+                    operation.step.value = InstallStep.Downloading
                 }
-                response.body.byteStream().use { input ->
-                    tmpFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
+                call.awaitSuccess().use { response ->
+                    tmpFile.outputStream().use { response.body.byteStream().copyTo(it) }
                 }
 
-                step.value = InstallStep.Installing
-                installApk(downloadId, tmpFile, isUpdateForPrivatelyInstalled)
+                // Cancellation and handoff must agree on which side owns the file.
+                synchronized(this@ExtensionInstaller) {
+                    ensureActive()
+                    if (active[pkg] !== operation) return@launch
+                    operation.call = null
+                    operation.step.value = InstallStep.Installing
+                }
+                installApk(operation.id, tmpFile, isUpdateForPrivatelyInstalled)
+                handedOff = true
             } catch (e: Exception) {
-                if (e is InterruptedException) {
-                    // Canceled
-                } else {
-                    logcat(LogPriority.ERROR, e)
-                    step.value = InstallStep.Error
-                }
+                ensureActive()
+                logcat(LogPriority.ERROR, e)
+                updateInstallStep(operation.id, InstallStep.Error)
+            } finally {
+                if (!handedOff) tmpFile.delete()
             }
         }
+        operation.job.start()
 
-        activeJobs[extension.pkgName] = job
-
-        return step.asStateFlow()
+        return operation.step.asStateFlow()
             .onCompletion {
-                activeJobs.remove(extension.pkgName)
-                activeSteps.remove(downloadId)
-                job.cancel()
+                synchronized(this@ExtensionInstaller) {
+                    if (active[pkg] === operation && operation.step.value != InstallStep.Installing) {
+                        cancelInstall(pkg)
+                    }
+                }
             }
     }
 
@@ -158,9 +177,25 @@ class ExtensionInstaller(
     /**
      * Cancels extension install and remove from download manager and installer.
      */
+    @Synchronized
     fun cancelInstall(pkgName: String) {
-        activeJobs.remove(pkgName)?.cancel()
-        Installer.cancelInstallQueue(context, pkgName.hashCode().toLong())
+        val operation = active[pkgName] ?: return
+        if (operation.step.value == InstallStep.Installing) {
+            operation.cancelRequested = true
+            Installer.cancelInstallQueue(context, operation.id)
+        } else if (!operation.step.value.isCompleted()) {
+            active.remove(pkgName)
+            operation.job.cancel()
+            operation.call?.cancel()
+            operation.step.value = InstallStep.Idle
+        }
+    }
+
+    @Synchronized
+    fun canEnqueue(downloadId: Long): Boolean {
+        return active.values.any {
+            it.id == downloadId && !it.cancelRequested && it.step.value == InstallStep.Installing
+        }
     }
 
     /**
@@ -186,11 +221,15 @@ class ExtensionInstaller(
      * @param downloadId The id of the download.
      * @param step New install step.
      */
+    @Synchronized
     fun updateInstallStep(downloadId: Long, step: InstallStep) {
-        activeSteps[downloadId]?.let { it.value = step }
+        val (pkg, operation) = active.entries.firstOrNull { it.value.id == downloadId } ?: return
+        if (step.isCompleted()) active.remove(pkg)
+        operation.step.value = step
     }
 
     companion object {
+        private val nextId = AtomicLong(System.currentTimeMillis())
         const val APK_MIME = "application/vnd.android.package-archive"
         const val EXTRA_DOWNLOAD_ID = "ExtensionInstaller.extra.DOWNLOAD_ID"
     }
