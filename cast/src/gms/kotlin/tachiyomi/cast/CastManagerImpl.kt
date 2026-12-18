@@ -17,17 +17,20 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
+import com.google.android.gms.common.api.PendingResult
 import com.google.android.gms.common.images.WebImage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.animesource.model.Video
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -35,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.cast.domain.CodecInformation
 import tachiyomi.cast.domain.TrackInformation
@@ -57,6 +61,9 @@ class CastManagerImpl(
     private var castSession: CastSession? = null
     private var remoteMediaClient: RemoteMediaClient? = null
     private var startJob: Job? = null
+    private var trackJob: Job? = null
+    private var audioIds = emptySet<Long>()
+    private var subtitleIds = emptySet<Long>()
     private var volumeDebounceJob: Job? = null
 
     @Volatile
@@ -90,6 +97,7 @@ class CastManagerImpl(
     }
 
     override fun disconnect() {
+        invalidateMedia()
         scope.launch {
             try {
                 castContext.sessionManager.endCurrentSession(true)
@@ -112,103 +120,127 @@ class CastManagerImpl(
         playbackRate: Double,
     ) {
         startJob?.cancel()
+        trackJob?.cancel()
+        _castState.update { it.beginLoad() }
+        val generation = castState.value.generation
+        audioIds = audioTracks.map { it.index }.toSet()
+        subtitleIds = subtitleTracks.map { it.index }.toSet()
+        val preferred = listOfNotNull(audioId?.takeIf { it in audioIds }, subtitleId?.takeIf { it in subtitleIds })
+            .toLongArray()
         startJob = scope.launch {
-            val client = remoteMediaClient
-            if (client == null) {
-                _castEvent.emit(CastEvent.PlaybackError(CastNotConnectedException()))
-                return@launch
-            }
-
-            _castState.update { it.copy(isLoading = true) }
-
-            val subtitleMediaTracks = subtitleTracks.map {
-                MediaTrack.Builder(it.index, MediaTrack.TYPE_TEXT).apply {
-                    setName(it.title)
-                    setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
-                    setContentType(it.contentType)
-                    setLanguage(it.language)
-                    it.contentId?.let { id ->
-                        setContentId(id)
-                    }
-                }.build()
-            }
-
-            val audioMediaTracks = audioTracks.map {
-                MediaTrack.Builder(it.index, MediaTrack.TYPE_AUDIO).apply {
-                    setName(it.title)
-                    setSubtype(MediaTrack.SUBTYPE_NONE)
-                    setContentType(it.contentType)
-                    setLanguage(it.language)
-                    it.contentId?.let { id ->
-                        setContentId(id)
-                    }
-                }.build()
-            }
-
-            val preferred = listOfNotNull(subtitleId, audioId).toLongArray()
-
-            val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
-                putString(MediaMetadata.KEY_TITLE, anime.title)
-                putString(MediaMetadata.KEY_SUBTITLE, episodeTitle)
-                anime.thumbnailUrl?.let {
-                    addImage(WebImage(it.toUri()))
-                }
-            }
-
-            val mediaInfo = MediaInfo.Builder(video.videoUrl).apply {
-                setContentType(videoInformation.contentType)
-                setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
-                setMediaTracks(subtitleMediaTracks + audioMediaTracks)
-                videoInformation.duration?.let {
-                    setStreamDuration(it.times(1000).toLong())
-                }
-                setMetadata(metadata)
-            }.build()
-
-            val loadRequest = MediaLoadRequestData.Builder().apply {
-                setMediaInfo(mediaInfo)
-                setAutoplay(true)
-                setCurrentTime(startPosition * 1000L)
-                setActiveTrackIds(preferred)
-                setPlaybackRate(
-                    playbackRate.coerceIn(MediaLoadOptions.PLAYBACK_RATE_MIN, MediaLoadOptions.PLAYBACK_RATE_MAX),
-                )
-            }.build()
-
-            val loadTask = client.load(loadRequest)
-            val result = suspendCancellableCoroutine { continuation ->
-                loadTask.setResultCallback { result ->
-                    if (continuation.isActive) continuation.resume(result)
-                }
-                continuation.invokeOnCancellation {
-                    loadTask.cancel()
-                }
-            }
-
-            if (result.status.isSuccess) {
-                _castState.update { it.copy(isLoading = false) }
-                if (startPosition > 0L) {
-                    client.seek(
-                        MediaSeekOptions.Builder()
-                            .setPosition(startPosition * 1000L)
-                            .build(),
+            val active = try {
+                withTimeoutOrNull(30_000L) {
+                    val client = remoteMediaClient ?: return@withTimeoutOrNull null
+                    val request = buildRequest(
+                        video,
+                        videoInformation,
+                        subtitleTracks,
+                        audioTracks,
+                        preferred,
+                        anime,
+                        episodeTitle,
+                        startPosition,
+                        playbackRate,
                     )
-                    scope.launch {
-                        _castEvent.emit(CastEvent.OnSecondReached(startPosition.toInt()))
-                    }
+                    val success = client.load(request).awaitSuccess()
+                    if (success) client.mediaStatus?.activeTrackIds ?: preferred else null
                 }
-            } else {
-                _castEvent.emit(CastEvent.LoadingFailed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Cast load failed" }
+                null
             }
-
+            ensureActive()
+            if (generation != castState.value.generation) return@launch
             _castState.update {
-                it.copy(
-                    hasLoadedVideo = true,
-                )
+                val loaded = it.finishLoad(generation, active != null)
+                if (active == null) loaded else loaded.withTracks(active)
             }
-
-            _castEvent.emit(CastEvent.Ready)
+            if (active != null) updateStatusFromRemote()
+            _castEvent.emit(CastEvent.LoadResult(generation, active != null))
+            if (active != null && startPosition > 0L) {
+                _castEvent.emit(CastEvent.OnSecondReached(startPosition.toInt()))
+            }
         }
+    }
+
+    private suspend fun PendingResult<RemoteMediaClient.MediaChannelResult>.awaitSuccess(): Boolean {
+        return suspendCancellableCoroutine { continuation ->
+            setResultCallback { result ->
+                if (continuation.isActive) continuation.resume(result.status.isSuccess)
+            }
+            continuation.invokeOnCancellation { cancel() }
+        }
+    }
+
+    private fun CastState.withTracks(ids: LongArray) = copy(
+        lastLoadedAudioId = ids.firstOrNull { it in audioIds } ?: -1L,
+        lastLoadedSubId = ids.firstOrNull { it in subtitleIds } ?: -1L,
+    )
+
+    private fun buildRequest(
+        video: Video,
+        videoInformation: CodecInformation,
+        subtitleTracks: List<TrackInformation>,
+        audioTracks: List<TrackInformation>,
+        preferred: LongArray,
+        anime: Anime,
+        episodeTitle: String,
+        startPosition: Long,
+        playbackRate: Double,
+    ): MediaLoadRequestData {
+        val subtitleMediaTracks = subtitleTracks.map {
+            MediaTrack.Builder(it.index, MediaTrack.TYPE_TEXT).apply {
+                setName(it.title)
+                setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
+                setContentType(it.contentType)
+                setLanguage(it.language)
+                it.contentId?.let { id ->
+                    setContentId(id)
+                }
+            }.build()
+        }
+
+        val audioMediaTracks = audioTracks.map {
+            MediaTrack.Builder(it.index, MediaTrack.TYPE_AUDIO).apply {
+                setName(it.title)
+                setSubtype(MediaTrack.SUBTYPE_NONE)
+                setContentType(it.contentType)
+                setLanguage(it.language)
+                it.contentId?.let { id ->
+                    setContentId(id)
+                }
+            }.build()
+        }
+
+        val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
+            putString(MediaMetadata.KEY_TITLE, anime.title)
+            putString(MediaMetadata.KEY_SUBTITLE, episodeTitle)
+            anime.thumbnailUrl?.let {
+                addImage(WebImage(it.toUri()))
+            }
+        }
+
+        val mediaInfo = MediaInfo.Builder(video.videoUrl).apply {
+            setContentType(videoInformation.contentType)
+            setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+            setMediaTracks(subtitleMediaTracks + audioMediaTracks)
+            videoInformation.duration?.let {
+                setStreamDuration(it.times(1000).toLong())
+            }
+            setMetadata(metadata)
+        }.build()
+
+        return MediaLoadRequestData.Builder().apply {
+            setMediaInfo(mediaInfo)
+            setAutoplay(true)
+            setCurrentTime(startPosition * 1000L)
+            setActiveTrackIds(preferred)
+            setPlaybackRate(
+                playbackRate.coerceIn(MediaLoadOptions.PLAYBACK_RATE_MIN, MediaLoadOptions.PLAYBACK_RATE_MAX),
+            )
+        }.build()
     }
 
     override fun seekTo(position: Long) {
@@ -259,38 +291,38 @@ class CastManagerImpl(
     }
 
     override fun loadTrack(trackId: Long, isAudio: Boolean) {
-        scope.launch {
-            val client = remoteMediaClient
-            if (client == null) {
-                _castEvent.emit(CastEvent.PlaybackError(CastNotConnectedException()))
-                return@launch
-            }
-
-            val loadTask = client.setActiveMediaTracks(longArrayOf(trackId))
-            val result = suspendCancellableCoroutine { continuation ->
-                loadTask.setResultCallback { result ->
-                    if (continuation.isActive) continuation.resume(result)
+        val state = castState.value
+        if (!state.hasLoadedVideo || trackJob?.isActive == true) return
+        trackJob = scope.launch {
+            val requested = state.selectedTracks(trackId, isAudio)
+            val active = try {
+                withTimeoutOrNull(15_000L) {
+                    val client = remoteMediaClient ?: return@withTimeoutOrNull null
+                    val success = client.setActiveMediaTracks(requested).awaitSuccess()
+                    if (success) client.mediaStatus?.activeTrackIds ?: requested else null
                 }
-                continuation.invokeOnCancellation {
-                    loadTask.cancel()
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Cast track selection failed" }
+                null
             }
-
-            if (result.status.isSuccess) {
-                if (isAudio) {
-                    _castState.update { it.copy(lastLoadedAudioId = trackId) }
-                } else {
-                    _castState.update { it.copy(lastLoadedSubId = trackId) }
-                }
-            }
-
-            _castEvent.emit(
-                CastEvent.TrackLoadResult(trackId, result.status.isSuccess, isAudio),
-            )
+            ensureActive()
+            if (state.generation != castState.value.generation) return@launch
+            if (active != null) _castState.update { it.withTracks(active) }
+            val accepted = active != null && (trackId in active || (trackId < 0 && active.none { it in subtitleIds }))
+            _castEvent.emit(CastEvent.TrackLoadResult(trackId, accepted, isAudio, state.generation))
         }
     }
 
+    private fun invalidateMedia() {
+        startJob?.cancel()
+        trackJob?.cancel()
+        _castState.update { it.beginLoad().copy(isLoading = false) }
+    }
+
     override fun stopRemoteMediaClient() {
+        invalidateMedia()
         remoteMediaClient?.stop()
     }
 
@@ -337,9 +369,10 @@ class CastManagerImpl(
         try {
             val client = remoteMediaClient ?: return
             val mediaStatus = client.mediaStatus
-            if (mediaStatus != null) {
+            if (mediaStatus != null && castState.value.hasLoadedVideo) {
                 _castState.update {
-                    it.copy(
+                    val current = mediaStatus.activeTrackIds?.let { ids -> it.withTracks(ids) } ?: it
+                    current.copy(
                         playing = mediaStatus.playerState == MediaStatus.PLAYER_STATE_PLAYING,
                         buffering =
                         mediaStatus.playerState == MediaStatus.PLAYER_STATE_BUFFERING ||
@@ -376,13 +409,13 @@ class CastManagerImpl(
         remoteMediaClient?.unregisterCallback(remoteMediaClientCallback)
         remoteMediaClient?.removeProgressListener(remoteMediaClientProgressListener)
         remoteMediaClient = null
-        startJob?.cancel()
+        invalidateMedia()
         volumeDebounceJob?.cancel()
     }
 
     private val castSessionManagerListener = object : SessionManagerListener<CastSession> {
         override fun onSessionStarting(session: CastSession) {
-            _castState.update { _ -> CastState() }
+            resetCastState()
             scope.launch {
                 _castEvent.emit(CastEvent.ConnectionStart)
             }
@@ -440,6 +473,7 @@ class CastManagerImpl(
                     deviceName = session.castDevice?.friendlyName,
                 )
             }
+            scope.launch { _castEvent.emit(CastEvent.Connected) }
         }
 
         override fun onSessionResumeFailed(session: CastSession, error: Int) {
@@ -447,12 +481,17 @@ class CastManagerImpl(
 
         override fun onSessionSuspended(session: CastSession, reason: Int) {
             removeListeners()
+            _castState.update { it.copy(isConnected = false) }
+            scope.launch { _castEvent.emit(CastEvent.Disconnected(castState.value.position)) }
         }
     }
 
     private val remoteMediaClientProgressListener = RemoteMediaClient.ProgressListener { progressMs, durationMs ->
+        val state = castState.value
+        if (!state.hasLoadedVideo) return@ProgressListener
         if (castState.value.position != progressMs / 1000L) {
             scope.launch {
+                if (state.generation != castState.value.generation) return@launch
                 _castEvent.emit(CastEvent.OnSecondReached(position = progressMs.div(1000).toInt()))
             }
         }
@@ -479,6 +518,7 @@ class CastManagerImpl(
     }
 
     private fun resetCastState() {
-        _castState.update { _ -> CastState() }
+        invalidateMedia()
+        _castState.update { CastState(generation = it.generation) }
     }
 }

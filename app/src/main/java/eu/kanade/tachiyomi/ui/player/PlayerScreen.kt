@@ -129,7 +129,11 @@ fun PlayerScreen(
         )
 
         if (stateData.isCasting) {
-            val castUiData by viewModel.castUiData.collectAsStateWithLifecycle()
+            val castUi by viewModel.castUiData.collectAsStateWithLifecycle()
+            val castUiData = castUi.copy(
+                currentAudioId = castState.lastLoadedAudioId,
+                currentSubId = castState.lastLoadedSubId,
+            )
             CastScreen(
                 stateData = stateData,
                 castState = castState,
@@ -142,6 +146,7 @@ fun PlayerScreen(
                     }
                 },
                 onStopCasting = viewModel::stopCasting,
+                onRetry = viewModel::retryCasting,
                 onSkipIntroClicked = viewModel::castOnSkipIntro,
                 onClickChapter = { viewModel.setCastSheet(CastSheet.Chapter) },
                 onClickDuration = { viewModel.toggleDurationTimer() },
