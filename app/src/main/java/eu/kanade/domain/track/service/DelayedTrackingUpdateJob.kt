@@ -12,12 +12,10 @@ import dev.zacsweers.metro.Inject
 import eu.kanade.domain.track.interactor.TrackEpisode
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.util.system.workManager
-import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.core.common.util.system.logcat
-import tachiyomi.domain.track.interactor.GetTracks
+import tachiyomi.domain.track.repository.TrackRepository
 import java.util.concurrent.TimeUnit
 
 class DelayedTrackingUpdateJob(private val context: Context, workerParams: WorkerParameters) :
@@ -25,7 +23,7 @@ class DelayedTrackingUpdateJob(private val context: Context, workerParams: Worke
 
     private val graph: AppGraph = context.metroGraph()
 
-    @Inject lateinit var getTracks: GetTracks
+    @Inject lateinit var tracks: TrackRepository
 
     @Inject lateinit var trackEpisode: TrackEpisode
 
@@ -39,20 +37,14 @@ class DelayedTrackingUpdateJob(private val context: Context, workerParams: Worke
         }
 
         withIOContext {
-            delayedTrackingStore.getItems()
-                .mapNotNull {
-                    val track = getTracks.awaitOne(it.trackId)
-                    if (track == null) {
-                        delayedTrackingStore.remove(it.trackId)
-                    }
-                    track?.copy(lastEpisodeSeen = it.lastEpisodeSeen.toDouble())
+            for (item in delayedTrackingStore.getItems()) {
+                val track = tracks.getTrackById(item.trackId)
+                if (track == null || !item.matches(track) || track.lastEpisodeSeen >= item.lastEpisodeSeen) {
+                    delayedTrackingStore.remove(item)
+                } else {
+                    trackEpisode.await(context, track.animeId, item.lastEpisodeSeen, retry = item)
                 }
-                .forEach { track ->
-                    logcat(LogPriority.DEBUG) {
-                        "Updating delayed track item: ${track.animeId}, last episode seen: ${track.lastEpisodeSeen}"
-                    }
-                    trackEpisode.await(context, track.animeId, track.lastEpisodeSeen, setupJobOnFailure = false)
-                }
+            }
         }
 
         return if (delayedTrackingStore.getItems().isEmpty()) Result.success() else Result.retry()
