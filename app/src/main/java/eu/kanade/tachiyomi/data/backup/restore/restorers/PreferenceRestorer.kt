@@ -33,21 +33,23 @@ class PreferenceRestorer(
     suspend fun restoreApp(
         preferences: List<BackupPreference>,
         backupCategories: List<BackupCategory>?,
+        strict: Boolean = false,
     ) {
         restorePreferences(
             preferences.filterNot { it.key in SyncPreferences.deviceLocalKeys },
             preferenceStore,
             backupCategories,
+            strict,
         )
 
         LibraryUpdateJob.setupTask(context)
         BackupCreateJob.setupTask(context)
     }
 
-    suspend fun restoreSource(preferences: List<BackupSourcePreferences>) {
+    suspend fun restoreSource(preferences: List<BackupSourcePreferences>, strict: Boolean = false) {
         preferences.forEach {
             val sourcePrefs = AndroidPreferenceStore(sourcePreferences(it.sourceKey))
-            restorePreferences(it.prefs, sourcePrefs)
+            restorePreferences(it.prefs, sourcePrefs, strict = strict)
         }
     }
 
@@ -55,6 +57,7 @@ class PreferenceRestorer(
         toRestore: List<BackupPreference>,
         preferenceStore: PreferenceStore,
         backupCategories: List<BackupCategory>? = null,
+        strict: Boolean,
     ) {
         val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
         val categoriesByName = allCategories.associateBy { it.name }
@@ -109,6 +112,7 @@ class PreferenceRestorer(
                     }
                 }
             } catch (e: Exception) {
+                if (strict) throw e
                 Log.e("PreferenceRestorer", "Failed to restore preference <$key>", e)
             }
         }

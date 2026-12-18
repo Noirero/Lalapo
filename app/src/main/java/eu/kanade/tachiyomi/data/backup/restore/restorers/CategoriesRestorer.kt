@@ -61,6 +61,7 @@ class CategoriesRestorer(
     suspend operator fun invoke(
         backupCategories: List<BackupCategory>,
         backupSets: List<BackupCategorySet> = emptyList(),
+        isSync: Boolean = false,
     ) {
         if (backupCategories.isEmpty()) {
             if (backupSets.isNotEmpty()) {
@@ -97,12 +98,14 @@ class CategoriesRestorer(
                     ?._id
                     ?: database.category_setsQueries.getSets().awaitAsList().first()._id
                 database.transaction {
-                    categories.forEach { category ->
+                    // A merged sync has no set metadata. Never reassign existing categories on first apply.
+                    categories.filterNot { isSync && it.name in dbCategoriesByName }.forEach { category ->
                         database.category_setsQueries.assignCategory(category.id, defaultSetId)
                     }
                 }
             }
 
+            if (isSync) return
             libraryPreferences.categorizedDisplaySettings.set(
                 (dbCategories + categories)
                     .distinctBy { it.flags }

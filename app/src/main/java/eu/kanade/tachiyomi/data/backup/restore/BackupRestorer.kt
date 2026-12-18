@@ -7,6 +7,7 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupAnime
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupCategorySet
@@ -78,9 +79,12 @@ class BackupRestorer(
     private var sourceMapping: Map<Long, String> = emptyMap()
 
     suspend fun restore(uri: Uri, options: RestoreOptions) {
-        val startTime = System.currentTimeMillis()
+        restore(backupDecoder.decode(uri), options)
+    }
 
-        restoreFromFile(uri, options)
+    internal suspend fun restore(backup: Backup, options: RestoreOptions) {
+        val startTime = System.currentTimeMillis()
+        restoreContents(backup, options)
 
         // Invalidate download cache to ensure UI reflects any restored downloads
         if (options.libraryEntries) {
@@ -95,6 +99,11 @@ class BackupRestorer(
 
         val logFile = writeErrorLog()
 
+        if (isSync) {
+            check(errors.isEmpty()) { "Sync only partially applied: ${errors.size} restore errors" }
+            return
+        }
+
         notifier.showRestoreComplete(
             time,
             errors.size,
@@ -104,9 +113,7 @@ class BackupRestorer(
         )
     }
 
-    private suspend fun restoreFromFile(uri: Uri, options: RestoreOptions) {
-        val backup = backupDecoder.decode(uri)
-
+    private suspend fun restoreContents(backup: Backup, options: RestoreOptions) {
         // Store source mapping for error messages
         val backupMaps = backup.backupSources
         sourceMapping = backupMaps.associate { it.sourceId to it.name }
@@ -179,7 +186,7 @@ class BackupRestorer(
         backupSets: List<BackupCategorySet>,
     ) = launch {
         ensureActive()
-        categoriesRestorer(backupCategories, backupSets)
+        categoriesRestorer(backupCategories, backupSets, isSync = isSync)
 
         val progress = restoreProgress.incrementAndFetch()
         notifier.showRestoreProgress(
@@ -246,6 +253,7 @@ class BackupRestorer(
         preferenceRestorer.restoreApp(
             preferences,
             categories,
+            strict = isSync,
         )
 
         val progress = restoreProgress.incrementAndFetch()
@@ -259,7 +267,7 @@ class BackupRestorer(
 
     private fun CoroutineScope.restoreSourcePreferences(preferences: List<BackupSourcePreferences>) = launch {
         ensureActive()
-        preferenceRestorer.restoreSource(preferences)
+        preferenceRestorer.restoreSource(preferences, strict = isSync)
 
         val progress = restoreProgress.incrementAndFetch()
         notifier.showRestoreProgress(
