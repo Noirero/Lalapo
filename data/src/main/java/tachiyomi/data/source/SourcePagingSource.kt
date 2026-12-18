@@ -4,6 +4,7 @@ import androidx.paging.PagingState
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
+import kotlinx.coroutines.CancellationException
 import mihon.domain.anime.model.toDomainAnime
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.anime.interactor.NetworkToLocalAnime
@@ -58,16 +59,20 @@ abstract class BaseSourcePagingSource(
                     ?: throw NoResultsException()
             }
 
+            val pageUrls = hashSetOf<String>()
             val anime = animesPage.animes
                 .map { it.toDomainAnime(source.id) }
-                .filter { seenAnime.add(it.url) }
+                .filter { it.url !in seenAnime && pageUrls.add(it.url) }
                 .let { networkToLocalAnime(it) }
+            seenAnime.addAll(pageUrls)
 
             LoadResult.Page(
                 data = anime,
                 prevKey = null,
                 nextKey = if (animesPage.hasNextPage) page + 1 else null,
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             LoadResult.Error(e)
         }
