@@ -241,7 +241,7 @@ class LocalSource(
     // AY -->
     // Seasons
     private suspend fun getOldSeasonList(anime: SAnime): List<SAnime> = withIOContext {
-        val animeDirs = fileSystem.getFilesInAnimeDirectory(anime.url)
+        val animeDirs = fileSystem.listForRefresh(context, anime.url)
             // Filter out files that are hidden and is not a folder
             .filter { it.isDirectory && !it.name.orEmpty().startsWith('.') }
             .distinctBy { it.name }
@@ -267,7 +267,8 @@ class LocalSource(
     // Episodes
     private suspend fun getOldEpisodeList(anime: SAnime): List<SEpisode> = withIOContext {
         // AY -->
-        val episodesData = fileSystem.getFilesInAnimeDirectory(anime.url)
+        val files = fileSystem.listForRefresh(context, anime.url)
+        val episodesData = files
             .firstOrNull {
                 it.extension == "json" && it.nameWithoutExtension == "episodes"
             }?.let { file ->
@@ -275,7 +276,7 @@ class LocalSource(
             }
         // <-- AY
 
-        val episodes = fileSystem.getFilesInAnimeDirectory(anime.url)
+        val episodes = files
             // Only keep supported formats
             .filterNot { it.name.orEmpty().startsWith('.') }
             .filter { Format.isSupported(it) }
