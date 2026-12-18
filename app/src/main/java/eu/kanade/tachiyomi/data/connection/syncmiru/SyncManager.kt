@@ -114,8 +114,6 @@ class SyncManager(
         }
 
         val syncOptions = syncPreferences.getSyncSettings()
-        val databaseAnime = getAllAnimeThatNeedsSync()
-
         val backupOptions = BackupOptions(
             libraryEntries = syncOptions.animelibEntries,
             categories = syncOptions.animeCategories,
@@ -132,10 +130,20 @@ class SyncManager(
 
         log(LogPriority.DEBUG) { "Begin create backup" }
         val backupCreator = backupCreatorFactory.create(isAutoBackup = false)
-        val backupAnime = backupCreator.backupAnimes(databaseAnime, backupOptions)
+        val (backupAnime, backupCategories) = database.transactionWithResult {
+            val categories = backupCreator.backupCategories(backupOptions)
+            val categoryCounts = categories.groupingBy { it.order }.eachCount()
+            val anime = backupCreator.backupAnimes(getAllAnimeThatNeedsSync(), backupOptions).map { entry ->
+                check(entry.categories.all { categoryCounts[it] == 1 }) {
+                    "Local sync snapshot has missing or ambiguous category membership"
+                }
+                entry.copy(categoryMembershipComplete = syncOptions.animeCategories)
+            }
+            anime to categories
+        }
         val backup = Backup(
             backupAnime = backupAnime,
-            backupCategories = backupCreator.backupCategories(backupOptions),
+            backupCategories = backupCategories,
             backupSources = backupCreator.backupSources(backupAnime),
             backupPreferences = backupCreator.backupAppPreferences(backupOptions)
                 .filterNot { it.key in SyncPreferences.selectorKeys },
@@ -162,11 +170,12 @@ class SyncManager(
             services,
             syncData,
             apply = { remote ->
-                val (favorites, removed) = animeFilterFavorites(remote)
+                val (favorites, removed) = animeFilterFavorites(remote, syncOptions.animeCategories)
                 if (syncOptions.animelibEntries) animeUpdateNonFavorites(removed)
                 val options = RestoreOptions(
                     libraryEntries = syncOptions.animelibEntries && favorites.isNotEmpty(),
-                    categories = syncOptions.animeCategories && remote.backupCategories.isNotEmpty(),
+                    categories = syncOptions.animeCategories &&
+                        (remote.backupCategories.isNotEmpty() || favorites.any { it.categoryMembershipComplete }),
                     appSettings = syncOptions.appSettings && remote.backupPreferences.isNotEmpty(),
                     sourceSettings = syncOptions.sourceSettings && remote.backupSourcePreferences.isNotEmpty(),
                     extensionStores = false,
@@ -197,9 +206,12 @@ class SyncManager(
         return database.animesQueries.getAnimesWithFavoriteTimestamp(::mapAnime).awaitAsList()
     }
 
-    private suspend fun isAnimeDifferent(localAnime: Anime, remoteAnime: BackupAnime): Boolean {
+    private suspend fun isAnimeDifferent(
+        localAnime: Anime,
+        remoteAnime: BackupAnime,
+        categoryNames: Map<Long, String>?,
+    ): Boolean {
         val localEpisodes = database.episodesQueries.getEpisodesByAnimeId(localAnime.id, 0).awaitAsList()
-        val localCategories = getCategories.await(localAnime.id).map { it.order }
 
         if (areEpisodesDifferent(localEpisodes, remoteAnime.episodes)) {
             return true
@@ -209,8 +221,9 @@ class SyncManager(
             return true
         }
 
-        if (localCategories.toSet() != remoteAnime.categories.toSet()) {
-            return true
+        if (categoryNames != null && (remoteAnime.categoryMembershipComplete || remoteAnime.categories.isNotEmpty())) {
+            val localCategories = getCategories.await(localAnime.id).mapTo(hashSetOf()) { it.name }
+            return localCategories != remoteAnime.categories.mapTo(hashSetOf()) { categoryNames[it] }
         }
 
         return false
@@ -236,10 +249,14 @@ class SyncManager(
         return false
     }
 
-    private suspend fun animeFilterFavorites(backup: Backup): Pair<List<BackupAnime>, List<BackupAnime>> {
+    private suspend fun animeFilterFavorites(
+        backup: Backup,
+        syncCategories: Boolean,
+    ): Pair<List<BackupAnime>, List<BackupAnime>> {
         val favorites = mutableListOf<BackupAnime>()
         val nonFavorites = mutableListOf<BackupAnime>()
         val logTag = "filterFavoritesAndNonFavorites"
+        val categoryNames = backup.backupCategories.associate { it.order to it.name }.takeIf { syncCategories }
 
         val elapsedTimeMillis = measureTimeMillis {
             val databaseAnime = getAllAnimeFromDB()
@@ -255,7 +272,7 @@ class SyncManager(
                 when {
                     // Checks if the anime is in favorites and needs updating or adding
                     remoteAnime.favorite -> {
-                        if (localAnime == null || isAnimeDifferent(localAnime, remoteAnime)) {
+                        if (localAnime == null || isAnimeDifferent(localAnime, remoteAnime, categoryNames)) {
                             log(LogPriority.DEBUG, logTag) { "Adding to favorites: ${remoteAnime.title}" }
                             favorites.add(remoteAnime)
                         } else {
