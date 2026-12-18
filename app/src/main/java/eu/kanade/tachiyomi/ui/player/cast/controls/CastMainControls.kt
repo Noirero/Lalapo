@@ -53,7 +53,9 @@ import eu.kanade.tachiyomi.ui.player.cast.components.SmallSlider
 import eu.kanade.tachiyomi.ui.player.components.CurrentChapter
 import eu.kanade.tachiyomi.ui.player.controls.components.VideoTimer
 import tachiyomi.cast.CastState
+import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
 fun CastMainControls(
@@ -117,7 +119,9 @@ fun CastMainControls(
                 enabled = true,
             )
 
-            if (castState.buffering || castState.isLoading || castUiData.isLoadingEpisode) {
+            if (castUiData.loadFailed) {
+                Button(onClick = onPlayPause) { Text(stringResource(MR.strings.action_retry)) }
+            } else if (castState.buffering || castState.isLoading || castUiData.isLoadingEpisode) {
                 Box(modifier = Modifier.padding(MaterialTheme.padding.medium)) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(36.dp),

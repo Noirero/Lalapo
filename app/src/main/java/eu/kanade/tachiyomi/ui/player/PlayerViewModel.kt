@@ -116,6 +116,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -344,6 +345,8 @@ class PlayerViewModel(
     val eventFlow = _eventFlow.asSharedFlow()
 
     private var httpServer: HttpServer? = null
+    private var castPreparation: Job? = null
+    private var castStartPosition = 0L
     private var timerJob: Job? = null
     private var getHosterVideoLinksJob: Job? = null
     private var episodeToDownload: Download? = null
@@ -642,6 +645,8 @@ class PlayerViewModel(
                 }
             }
             is CastEvent.Disconnected -> {
+                castPreparation?.cancel()
+                updateCastUiData { it.copy(isLoadingEpisode = false, loadFailed = false) }
                 updateStateData {
                     it.copy(
                         isCasting = false,
@@ -662,14 +667,17 @@ class PlayerViewModel(
             is CastEvent.PlaybackError -> {
             }
             is CastEvent.TrackLoadResult -> {
-                trackLoaded(event.trackId, event.success, event.isAudio)
+                if (event.generation == castState.generation) {
+                    updateCastUiData { it.finishTrack(event) }
+                }
             }
-            CastEvent.Ready -> {
-                updateCastUiData { it.copy(isLoadingEpisode = false) }
-            }
-            CastEvent.LoadingFailed -> {
-                viewModelScope.launch {
-                    _eventFlow.emit(Event.ToastResource(AMMR.strings.cast_server_load_failed))
+            is CastEvent.LoadResult -> {
+                if (event.generation != castState.generation || event.generation != castUiData.value.generation) return
+                updateCastUiData { it.copy(isLoadingEpisode = false, loadFailed = !event.success) }
+                if (!event.success) {
+                    viewModelScope.launch {
+                        _eventFlow.emit(Event.ToastResource(AMMR.strings.cast_server_load_failed))
+                    }
                 }
             }
         }
@@ -1042,12 +1050,22 @@ class PlayerViewModel(
         }.build().toString()
     }
 
+    fun retryCasting() {
+        if (castUiData.value.loadFailed && stateData.value.isCasting) startCasting(castStartPosition)
+    }
+
     private fun startCasting(startPosition: Long = 0) {
         var video = stateData.value.currentVideo ?: return
         val source = stateData.value.currentSource ?: return
         val anime = stateData.value.currentAnime ?: return
         val episode = stateData.value.currentEpisode ?: return
 
+        castPreparation?.cancel()
+        castManager.stopRemoteMediaClient()
+        castStartPosition = startPosition
+        updateCastUiData {
+            it.copy(isLoadingEpisode = true, loadFailed = false, audioTracks = emptyList(), subTracks = emptyList())
+        }
         if (!player.isExiting) {
             mpvCommand("stop")
         }
@@ -1064,160 +1082,169 @@ class PlayerViewModel(
             )
         }
 
-        viewModelScope.launch {
-            val address = context.getWanIp() ?: "127.0.0.1"
-            val isTorrent = torrentPreferences.torrServerEnable.get() && isTorrent(video)
+        castPreparation = viewModelScope.launch {
+            try {
+                val address = context.getWanIp() ?: "127.0.0.1"
+                val isTorrent = torrentPreferences.torrServerEnable.get() && isTorrent(video)
 
-            // If the video already requires a http server, we need to relaunch it with the service.
-            if (httpServer != null) {
-                stopHttpServer()
-                val (success, port) = MainActivity.startHttpServerService(context, source.id)
-                if (!success) {
-                    _eventFlow.emit(Event.ToastResource(AYMR.strings.http_server_start_failure))
-                    return@launch
+                // If the video already requires a http server, we need to relaunch it with the service.
+                if (httpServer != null) {
+                    stopHttpServer()
+                    val (success, port) = MainActivity.startHttpServerService(context, source.id)
+                    if (!success) {
+                        updateCastUiData { it.copy(isLoadingEpisode = false, loadFailed = true) }
+                        _eventFlow.emit(Event.ToastResource(AYMR.strings.http_server_start_failure))
+                        return@launch
+                    }
+
+                    video = video
+                        .copy(
+                            videoUrl = video.videoUrl.setToLocal(),
+                            subtitleTracks = video.subtitleTracks.map {
+                                it.copy(url = it.url.setToLocal())
+                            },
+                            audioTracks = video.audioTracks.map {
+                                it.copy(url = it.url.setToLocal())
+                            },
+                        )
+                        .copyHttpServer(port)
                 }
 
-                video = video
-                    .copy(
-                        videoUrl = video.videoUrl.setToLocal(),
+                if (isTorrent) {
+                    video = withIOContext {
+                        TorrentServerService.start(context)
+                        val videoUrl = getTorrentUrl(video.videoUrl, video.videoTitle).toHttpUrl().newBuilder()
+                            .host(address)
+                            .build()
+                            .toString()
+                        video.copy(
+                            videoUrl = videoUrl,
+                        )
+                    }
+                } else if (stateData.value.isEpisodeOnline && castProxy) {
+                    context.startService(
+                        Intent(context, CastProxyServerService::class.java)
+                            .putExtra(CastProxyServerService.EXTRA_ADDRESS, address),
+                    )
+
+                    val isReady = withTimeoutOrNull(5.seconds) {
+                        CastProxyServerService.isRunning.first { it }
+                    }
+
+                    if (isReady != true) {
+                        _eventFlow.emit(Event.ToastResource(AMMR.strings.cast_server_start_failed))
+                        stopCasting()
+                        return@launch
+                    }
+                }
+
+                val headers = video.headers
+                    ?: (source as? AnimeHttpSource)?.headers
+                    ?: Headers.EMPTY
+
+                val codecInformation = withContext(Dispatchers.IO) {
+                    videoInformation.getVideoInformation(
+                        videoUrl = video.videoUrl,
+                        headers = headers,
+                    )
+                }
+
+                val videoHeaders = video.headers ?: Headers.EMPTY
+
+                val video = if (!stateData.value.isEpisodeOnline) {
+                    video.copy(
+                        videoUrl = getLocalUrl(address, video.videoUrl),
+                    )
+                } else if (castProxy) {
+                    video.copy(
+                        videoUrl = getProxyUrl(address, video.videoUrl, videoHeaders, isTorrent),
                         subtitleTracks = video.subtitleTracks.map {
-                            it.copy(url = it.url.setToLocal())
+                            it.copy(url = getProxyUrl(address, it.url, videoHeaders, isTorrent))
                         },
                         audioTracks = video.audioTracks.map {
-                            it.copy(url = it.url.setToLocal())
+                            it.copy(url = getProxyUrl(address, it.url, videoHeaders, isTorrent))
                         },
                     )
-                    .copyHttpServer(port)
-            }
+                } else {
+                    video
+                }
 
-            if (isTorrent) {
-                video = withIOContext {
-                    TorrentServerService.start(context)
-                    val videoUrl = getTorrentUrl(video.videoUrl, video.videoTitle).toHttpUrl().newBuilder()
-                        .host(address)
-                        .build()
-                        .toString()
-                    video.copy(
-                        videoUrl = videoUrl,
+                val maxIndex = codecInformation.tracks.maxByOrNull { it.index }?.index?.plus(1) ?: 1
+                val externalSubtitleTracks = video.subtitleTracks.mapIndexed { index, track ->
+                    TrackInformation(
+                        index = maxIndex + index,
+                        type = "subtitle",
+                        contentType = videoInformation.getSubtitleContentType(track.url),
+                        title = track.lang,
+                        language = "und",
+                        contentId = track.url,
                     )
                 }
-            } else if (stateData.value.isEpisodeOnline && castProxy) {
-                context.startService(
-                    Intent(context, CastProxyServerService::class.java)
-                        .putExtra(CastProxyServerService.EXTRA_ADDRESS, address),
-                )
-
-                val isReady = withTimeoutOrNull(5.seconds) {
-                    CastProxyServerService.isRunning.first { it }
-                }
-
-                if (isReady != true) {
-                    _eventFlow.emit(Event.ToastResource(AMMR.strings.cast_server_start_failed))
-                    stopCasting()
-                    return@launch
-                }
-            }
-
-            val headers = video.headers
-                ?: (source as? AnimeHttpSource)?.headers
-                ?: Headers.EMPTY
-
-            val codecInformation = withContext(Dispatchers.IO) {
-                videoInformation.getVideoInformation(
-                    videoUrl = video.videoUrl,
-                    headers = headers,
-                )
-            }
-
-            val videoHeaders = video.headers ?: Headers.EMPTY
-
-            val video = if (!stateData.value.isEpisodeOnline) {
-                video.copy(
-                    videoUrl = getLocalUrl(address, video.videoUrl),
-                )
-            } else if (castProxy) {
-                video.copy(
-                    videoUrl = getProxyUrl(address, video.videoUrl, videoHeaders, isTorrent),
-                    subtitleTracks = video.subtitleTracks.map {
-                        it.copy(url = getProxyUrl(address, it.url, videoHeaders, isTorrent))
-                    },
-                    audioTracks = video.audioTracks.map {
-                        it.copy(url = getProxyUrl(address, it.url, videoHeaders, isTorrent))
-                    },
-                )
-            } else {
-                video
-            }
-
-            val maxIndex = codecInformation.tracks.maxByOrNull { it.index }?.index?.plus(1) ?: 1
-            val externalSubtitleTracks = video.subtitleTracks.mapIndexed { index, track ->
-                TrackInformation(
-                    index = maxIndex + index,
-                    type = "subtitle",
-                    contentType = videoInformation.getSubtitleContentType(track.url),
-                    title = track.lang,
-                    language = "und",
-                    contentId = track.url,
-                )
-            }
-            val externalAudioTracks = video.audioTracks.mapIndexed { index, track ->
-                TrackInformation(
-                    index = maxIndex + externalSubtitleTracks.size + index,
-                    type = "audio",
-                    contentType = videoInformation.getAudioContentType(track.url),
-                    title = track.lang,
-                    language = "und",
-                    contentId = track.url,
-                )
-            }
-            val subtitleTracks = codecInformation.tracks.filter { it.type == "subtitle" } + externalSubtitleTracks
-            val audioTracks = codecInformation.tracks.filter { it.type == "audio" } + externalAudioTracks
-            val preferredSubtitle = trackSelect.getPreferredTrackIndex(subtitleTracks, subtitle = true)
-            val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks, subtitle = false)
-
-            val chapters = ChapterUtils.mergeChapters(
-                currentChapters = codecInformation.chapters.sortedBy { it.startTime }.map {
-                    IndexedSegment(
-                        name = it.name,
-                        start = it.startTime.toFloat(),
+                val externalAudioTracks = video.audioTracks.mapIndexed { index, track ->
+                    TrackInformation(
+                        index = maxIndex + externalSubtitleTracks.size + index,
+                        type = "audio",
+                        contentType = videoInformation.getAudioContentType(track.url),
+                        title = track.lang,
+                        language = "und",
+                        contentId = track.url,
                     )
-                },
-                stamps = video.timestamps + stateData.value.aniskipChapters,
-                codecInformation.duration?.toInt(),
-            ).map { it.toSegment() }
+                }
+                val subtitleTracks = codecInformation.tracks.filter { it.type == "subtitle" } + externalSubtitleTracks
+                val audioTracks = codecInformation.tracks.filter { it.type == "audio" } + externalAudioTracks
+                val preferredSubtitle = trackSelect.getPreferredTrackIndex(subtitleTracks, subtitle = true)
+                val preferredAudio = trackSelect.getPreferredTrackIndex(audioTracks, subtitle = false)
 
-            updateCastUiData {
-                it.copy(
-                    duration = codecInformation.duration?.toLong() ?: 0L,
-                    subTracks = subtitleTracks,
+                val chapters = ChapterUtils.mergeChapters(
+                    currentChapters = codecInformation.chapters.sortedBy { it.startTime }.map {
+                        IndexedSegment(
+                            name = it.name,
+                            start = it.startTime.toFloat(),
+                        )
+                    },
+                    stamps = video.timestamps + stateData.value.aniskipChapters,
+                    codecInformation.duration?.toInt(),
+                ).map { it.toSegment() }
+
+                loadAniSkip(codecInformation.chapters.size, codecInformation.duration?.toInt())
+
+                ensureActive()
+                if (!stateData.value.isCasting || episode.id != stateData.value.currentEpisode?.id) return@launch
+                castManager.startCasting(
+                    video = video,
+                    videoInformation = codecInformation,
+                    subtitleTracks = subtitleTracks,
                     audioTracks = audioTracks,
-                    currentSubId = preferredSubtitle?.index ?: -1L,
-                    currentAudioId = preferredAudio?.index ?: -1L,
-                    chapters = chapters,
+                    subtitleId = preferredSubtitle?.index,
+                    audioId = preferredAudio?.index,
+                    anime = anime,
+                    episodeTitle = episode.name,
+                    startPosition = startPosition,
+                    playbackRate = mpv.getPropertyDouble("speed") ?: 1.0,
                 )
+                updateCastUiData {
+                    it.copy(
+                        generation = castManager.castState.value.generation,
+                        duration = codecInformation.duration?.toLong() ?: 0L,
+                        subTracks = subtitleTracks,
+                        audioTracks = audioTracks,
+                        chapters = chapters,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Failed to prepare Cast media" }
+                updateCastUiData { it.copy(isLoadingEpisode = false, loadFailed = true) }
+                _eventFlow.emit(Event.ToastResource(AMMR.strings.cast_server_load_failed))
+                return@launch
             }
-
-            loadAniSkip(codecInformation.chapters.size, codecInformation.duration?.toInt())
-
-            castManager.stopRemoteMediaClient()
-            castManager.startCasting(
-                video = video,
-                videoInformation = codecInformation,
-                subtitleTracks = subtitleTracks,
-                audioTracks = audioTracks,
-                subtitleId = preferredSubtitle?.index,
-                audioId = preferredAudio?.index,
-                anime = anime,
-                episodeTitle = episode.name,
-                startPosition = startPosition,
-                playbackRate = mpv.getPropertyDouble("speed") ?: 1.0,
-            )
-
             _eventFlow.emit(Event.UpdateDiscordRPC(false))
         }
     }
 
     fun stopCasting() {
+        castPreparation?.cancel()
         castManager.disconnect()
         updateStateData { it.copy(isCasting = false) }
         updateUiData { it.copy(isLoadingEpisode = true) }
@@ -1238,51 +1265,17 @@ class PlayerViewModel(
     }
 
     fun selectTrack(track: TrackInformation, isAudio: Boolean) {
-        if (isAudio) {
-            updateCastUiData {
-                val index = it.audioTracks.indexOfFirst { t -> track.index == t.index }
-                it.copy(
-                    audioTracks = it.audioTracks.toMutableList().apply {
-                        this[index] = this[index].copy(loading = true, error = false)
-                    }.toList(),
-                )
-            }
-        } else {
-            updateCastUiData {
-                val index = it.subTracks.indexOfFirst { t -> track.index == t.index }
-                it.copy(
-                    subTracks = it.subTracks.toMutableList().apply {
-                        this[index] = this[index].copy(loading = true, error = false)
-                    }.toList(),
-                )
-            }
+        val ui = castUiData.value
+        val state = castManager.castState.value
+        if (!state.hasLoadedVideo || state.generation != ui.generation || ui.isLoadingEpisode) return
+        if (ui.audioTracks.any { it.loading } || ui.subTracks.any { it.loading }) return
+        val tracks = if (isAudio) ui.audioTracks else ui.subTracks
+        if (tracks.none { it === track }) return
+        val pending = tracks.map { if (it === track) it.copy(loading = true, error = false) else it }
+        updateCastUiData {
+            if (isAudio) it.copy(audioTracks = pending) else it.copy(subTracks = pending)
         }
-
         castManager.loadTrack(track.index, isAudio)
-    }
-
-    private fun trackLoaded(id: Long, success: Boolean, isAudio: Boolean) {
-        if (isAudio) {
-            updateCastUiData {
-                val index = it.audioTracks.indexOfFirst { t -> id == t.index }
-                it.copy(
-                    audioTracks = it.audioTracks.toMutableList().apply {
-                        this[index] = this[index].copy(loading = false, error = !success)
-                    }.toList(),
-                    currentAudioId = if (success) id else castManager.castState.value.lastLoadedAudioId,
-                )
-            }
-        } else {
-            updateCastUiData {
-                val index = it.subTracks.indexOfFirst { t -> id == t.index }
-                it.copy(
-                    subTracks = it.subTracks.toMutableList().apply {
-                        this[index] = this[index].copy(loading = false, error = !success)
-                    }.toList(),
-                    currentSubId = if (success) id else castManager.castState.value.lastLoadedSubId,
-                )
-            }
-        }
     }
 
     fun castSetSkipIntroLength(value: Long) {
@@ -2419,8 +2412,9 @@ class PlayerViewModel(
      */
     fun changeEpisode(episodeId: Long?, autoPlay: Boolean = false) {
         if (stateData.value.isCasting) {
+            castPreparation?.cancel()
             castManager.stopRemoteMediaClient()
-            updateCastUiData { it.copy(isLoadingEpisode = true) }
+            updateCastUiData { it.copy(isLoadingEpisode = true, loadFailed = false) }
         } else {
             pause()
             clearTracks()

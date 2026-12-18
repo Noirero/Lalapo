@@ -32,6 +32,7 @@ fun CastScreen(
     castUiData: CastUiData,
     onBack: () -> Unit,
     onStopCasting: () -> Unit,
+    onRetry: () -> Unit,
     onSkipIntroClicked: () -> Unit,
     onClickChapter: () -> Unit,
     onClickDuration: () -> Unit,
@@ -100,7 +101,9 @@ fun CastScreen(
             onCustomButtonLongClick = onLongClickCustomButton,
             volume = castState.volume.toFloat(),
             onVolumeChange = { onCastManagerEvent(CastManagerEvent.VolumeChange(it)) },
-            onPlayPause = { onCastManagerEvent(CastManagerEvent.PlayPause) },
+            onPlayPause = {
+                if (castUiData.loadFailed) onRetry() else onCastManagerEvent(CastManagerEvent.PlayPause)
+            },
             onNext = { onCastManagerEvent(CastManagerEvent.Next(true)) },
             onPrevious = { onCastManagerEvent(CastManagerEvent.Next(false)) },
             onBackSeek = { onCastManagerEvent(CastManagerEvent.DoubleTapSeek(forwards = false)) },
@@ -145,6 +148,7 @@ private fun CastScreenPreview() {
             castUiData = CastUiData(),
             onBack = { },
             onStopCasting = { },
+            onRetry = { },
             onSkipIntroClicked = { },
             onClickChapter = { },
             onClickDuration = { },
