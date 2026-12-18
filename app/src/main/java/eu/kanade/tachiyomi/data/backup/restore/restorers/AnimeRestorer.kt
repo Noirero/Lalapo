@@ -25,9 +25,8 @@ import tachiyomi.domain.anime.model.CustomAnimeInfo
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.episode.model.Episode
 import tachiyomi.domain.episode.repository.EpisodeRepository
-import tachiyomi.domain.track.interactor.GetTracks
-import tachiyomi.domain.track.interactor.InsertTrack
 import tachiyomi.domain.track.model.Track
+import tachiyomi.domain.track.repository.TrackRepository
 import java.util.Date
 import kotlin.math.max
 import kotlin.time.Clock
@@ -39,8 +38,7 @@ class AnimeRestorer(
     private val getAnimeByUrlAndSourceId: GetAnimeByUrlAndSourceId,
     private val episodeRepository: EpisodeRepository,
     private val updateAnime: UpdateAnime,
-    private val getTracks: GetTracks,
-    private val insertTrack: InsertTrack,
+    private val trackRepository: TrackRepository,
     // AM (CUSTOM_INFORMATION) -->
     private val setCustomAnimeInfo: SetCustomAnimeInfo,
     // <-- AM (CUSTOM_INFORMATION)
@@ -73,8 +71,8 @@ class AnimeRestorer(
         parents: SeasonParents,
         // <-- AY
         applyEmptyCategories: Boolean,
-    ) {
-        database.transaction {
+    ): List<Long> {
+        return database.transactionWithResult {
             val dbAnime = findExistingAnime(backupAnime)
             val parentId = parents.resolve(backupAnime) { findExistingAnime(it)?.id }
             val anime = backupAnime.getAnimeImpl().copy(parentId = parentId ?: dbAnime?.parentId)
@@ -352,17 +350,17 @@ class AnimeRestorer(
         // AM (CUSTOM_INFORMATION) -->
         customInfo: CustomAnimeInfo?,
         // <-- AM (CUSTOM_INFORMATION)
-    ): Anime {
+    ): List<Long> {
         restoreCategories(anime, categories, backupCategories, clearCategories)
         restoreEpisodes(anime, episodes)
-        restoreTracking(anime, tracks)
+        val trackerConflicts = restoreTracking(anime, tracks)
         restoreHistory(anime, history)
         restoreExcludedScanlators(anime, excludedScanlators)
         // AM (CUSTOM_INFORMATION) -->
         restoreEditedInfo(customInfo?.copy(id = anime.id))
         // <-- AM (CUSTOM_INFORMATION)
         updateAnime.awaitUpdateFetchInterval(anime, timeZone, now, currentFetchWindow)
-        return anime
+        return trackerConflicts
     }
 
     /**
@@ -441,12 +439,18 @@ class AnimeRestorer(
         }
     }
 
-    private suspend fun restoreTracking(anime: Anime, backupTracks: List<BackupTracking>) {
-        val dbTrackByTrackerId = getTracks.await(anime.id).associateBy { it.trackerId }
+    private suspend fun restoreTracking(anime: Anime, backupTracks: List<BackupTracking>): List<Long> {
+        if (backupTracks.isEmpty()) return emptyList()
+        val dbTrackByTrackerId = trackRepository.getTracksByAnimeId(anime.id).associateBy { it.trackerId }
+        val conflicts = mutableListOf<Long>()
 
-        val (existingTracks, newTracks) = backupTracks
-            .mapNotNull {
-                val track = it.getTrackImpl()
+        val (existingTracks, newTracks) = backupTracks.groupBy { it.syncId }
+            .mapNotNull { (trackerId, rows) ->
+                val track = rows.distinct().singleOrNull()?.getTrackImpl()
+                if (track == null) {
+                    conflicts.add(trackerId.toLong())
+                    return@mapNotNull null
+                }
                 val dbTrack = dbTrackByTrackerId[track.trackerId]
                     ?: // New track
                     return@mapNotNull track.copy(
@@ -454,24 +458,21 @@ class AnimeRestorer(
                         animeId = anime.id,
                     )
 
-                if (track.forComparison() == dbTrack.forComparison()) {
-                    // Same state; skip
+                if (!dbTrack.matchesBackupLink(track)) {
+                    conflicts.add(track.trackerId)
+                    return@mapNotNull null
+                }
+                if (!track.lastEpisodeSeen.isFinite() || track.lastEpisodeSeen <= dbTrack.lastEpisodeSeen) {
                     return@mapNotNull null
                 }
 
                 // Update to an existing track
-                dbTrack.copy(
-                    remoteId = track.remoteId,
-                    libraryId = track.libraryId,
-                    lastEpisodeSeen = max(dbTrack.lastEpisodeSeen, track.lastEpisodeSeen),
-                )
+                dbTrack.copy(lastEpisodeSeen = track.lastEpisodeSeen)
             }
             .partition { it.id > 0 }
 
-        if (newTracks.isNotEmpty()) {
-            insertTrack.awaitAll(newTracks)
-        }
-        if (existingTracks.isEmpty()) return
+        if (newTracks.isNotEmpty()) trackRepository.insertAll(newTracks)
+        if (existingTracks.isEmpty()) return conflicts
         database.transaction {
             existingTracks.forEach { track ->
                 database.anime_syncQueries.update(
@@ -492,9 +493,8 @@ class AnimeRestorer(
                 )
             }
         }
+        return conflicts
     }
-
-    private fun Track.forComparison() = this.copy(id = 0L, animeId = 0L)
 
     /**
      * Restores the excluded scanlators for the anime.
@@ -520,3 +520,7 @@ class AnimeRestorer(
     }
     // <-- AM (CUSTOM_INFORMATION)
 }
+
+internal fun Track.matchesBackupLink(backup: Track): Boolean =
+    trackerId == backup.trackerId && remoteId > 0 && remoteId == backup.remoteId &&
+        libraryId?.takeIf { it > 0 } == backup.libraryId?.takeIf { it > 0 }
