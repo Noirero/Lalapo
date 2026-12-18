@@ -16,12 +16,10 @@ import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.data.episode.EpisodeSanitizer
 import tachiyomi.domain.anime.model.Anime
-import tachiyomi.domain.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.episode.interactor.ShouldUpdateDbEpisode
-import tachiyomi.domain.episode.interactor.UpdateEpisode
 import tachiyomi.domain.episode.model.Episode
+import tachiyomi.domain.episode.model.EpisodeUpdate
 import tachiyomi.domain.episode.model.NoEpisodesException
-import tachiyomi.domain.episode.model.toEpisodeUpdate
 import tachiyomi.domain.episode.repository.EpisodeRepository
 import tachiyomi.domain.episode.service.EpisodeRecognition
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -37,8 +35,6 @@ class SyncEpisodesWithSource(
     private val episodeRepository: EpisodeRepository,
     private val shouldUpdateDbEpisode: ShouldUpdateDbEpisode,
     private val updateAnime: UpdateAnime,
-    private val updateEpisode: UpdateEpisode,
-    private val getEpisodesByAnimeId: GetEpisodesByAnimeId,
     private val getExcludedScanlators: GetExcludedScanlators,
     private val libraryPreferences: LibraryPreferences,
 ) {
@@ -66,102 +62,87 @@ class SyncEpisodesWithSource(
         val now = Clock.System.now().toLocalDateTime(timeZone)
         val nowMillis = now.toInstant(timeZone).toEpochMilliseconds()
 
+        val dbEpisodes = episodeRepository.getEpisodeByAnimeId(anime.id)
         val sourceEpisodes = rawSourceEpisodes
             .distinctBy { it.url }
             .mapIndexed { i, sEpisode ->
-                Episode.create()
+                val original = Episode.create()
                     .copyFromSEpisode(sEpisode)
                     .copy(name = with(EpisodeSanitizer) { sEpisode.name.sanitize(anime.title) })
                     .copy(animeId = anime.id, sourceOrder = i.toLong())
+                val episode = if (source is AnimeHttpSource) {
+                    val prepared = original.toSEpisode()
+                    @Suppress("DEPRECATION")
+                    source.prepareNewEpisode(prepared, anime.toSAnime())
+                    original.copyFromSEpisode(prepared)
+                } else {
+                    original
+                }
+                episode.copy(
+                    episodeNumber = EpisodeRecognition.parseEpisodeNumber(
+                        anime.title,
+                        episode.name,
+                        episode.episodeNumber,
+                    ),
+                )
             }
-
-        val dbEpisodes = getEpisodesByAnimeId.await(anime.id)
 
         val newEpisodes = mutableListOf<Episode>()
-        val updatedEpisodes = mutableListOf<Episode>()
-        val removedEpisodes = dbEpisodes.filterNot { dbEpisode ->
-            sourceEpisodes.any { sourceEpisode ->
-                dbEpisode.url == sourceEpisode.url
-            }
-        }
+        val updatedEpisodes = mutableListOf<EpisodeUpdate>()
+        val renames = mutableListOf<Pair<Episode, Episode>>()
+        val replacements = episodeReplacements(dbEpisodes, sourceEpisodes)
+        val retainedUrls = sourceEpisodes.mapTo(hashSetOf()) { it.url }
+        replacements.values.mapTo(retainedUrls) { it.url }
+        val removedEpisodes = dbEpisodes.filterNot { it.url in retainedUrls }
 
         // Used to not set upload date of older episodes
         // to a higher value than newer episodes
         var maxSeenUploadDate = 0L
 
-        for (sourceEpisode in sourceEpisodes) {
-            var episode = sourceEpisode
-
-            // Update metadata from source if necessary.
-            if (source is AnimeHttpSource) {
-                val sEpisode = episode.toSEpisode()
-                @Suppress("DEPRECATION")
-                source.prepareNewEpisode(sEpisode, anime.toSAnime())
-                episode = episode.copyFromSEpisode(sEpisode)
-            }
-
-            // Recognize episode number for the episode.
-            val episodeNumber = EpisodeRecognition.parseEpisodeNumber(anime.title, episode.name, episode.episodeNumber)
-            episode = episode.copy(episodeNumber = episodeNumber)
-
-            val dbEpisode = dbEpisodes.find { it.url == episode.url }
+        for (episode in sourceEpisodes) {
+            val dbEpisode = dbEpisodes.find { it.url == episode.url } ?: replacements[episode.url]
 
             if (dbEpisode == null) {
                 val toAddEpisode = if (episode.dateUpload == 0L) {
                     val altDateUpload = if (maxSeenUploadDate == 0L) nowMillis else maxSeenUploadDate
                     episode.copy(dateUpload = altDateUpload)
                 } else {
-                    maxSeenUploadDate = max(maxSeenUploadDate, sourceEpisode.dateUpload)
+                    maxSeenUploadDate = max(maxSeenUploadDate, episode.dateUpload)
                     episode
                 }
                 newEpisodes.add(toAddEpisode)
-            } else {
-                if (shouldUpdateDbEpisode.await(dbEpisode, episode)) {
-                    val shouldRenameEpisode = downloadProvider.isEpisodeDirNameChanged(dbEpisode, episode) &&
-                        downloadManager.isEpisodeDownloaded(
-                            dbEpisode.name,
-                            dbEpisode.scanlator,
-                            dbEpisode.url,
-                            // AM (CUSTOM_INFORMATION) -->
-                            anime.ogTitle,
-                            // <-- AM (CUSTOM_INFORMATION)
-                            anime.source,
-                        )
+            } else if (dbEpisode.url != episode.url || shouldUpdateDbEpisode.await(dbEpisode, episode)) {
+                val shouldRenameEpisode = downloadProvider.isEpisodeDirNameChanged(dbEpisode, episode) &&
+                    downloadManager.isEpisodeDownloaded(
+                        dbEpisode.name,
+                        dbEpisode.scanlator,
+                        dbEpisode.url,
+                        // AM (CUSTOM_INFORMATION) -->
+                        anime.ogTitle,
+                        // <-- AM (CUSTOM_INFORMATION)
+                        anime.source,
+                    )
 
-                    if (shouldRenameEpisode) {
-                        downloadManager.renameEpisode(source, anime, dbEpisode, episode)
-                    }
+                if (shouldRenameEpisode) {
+                    renames.add(dbEpisode to episode)
+                }
 
-                    var toChangeEpisode = dbEpisode.copy(
+                // Only write source metadata. Playback may have advanced since the read.
+                updatedEpisodes.add(
+                    EpisodeUpdate(
+                        id = dbEpisode.id,
+                        url = episode.url,
                         name = episode.name,
                         episodeNumber = episode.episodeNumber,
                         scanlator = episode.scanlator,
-                        // AY -->
                         summary = episode.summary,
-                        // <-- AY
                         sourceOrder = episode.sourceOrder,
                         memo = episode.memo,
-                    )
-
-                    if (episode.dateUpload != 0L) {
-                        toChangeEpisode = toChangeEpisode.copy(dateUpload = episode.dateUpload)
-                    }
-
-                    // AY -->
-                    if (!toChangeEpisode.fillermark) {
-                        toChangeEpisode = toChangeEpisode.copy(
-                            fillermark = sourceEpisode.fillermark,
-                        )
-                    }
-                    if (toChangeEpisode.previewUrl.isNullOrBlank()) {
-                        toChangeEpisode = toChangeEpisode.copy(
-                            previewUrl = sourceEpisode.previewUrl,
-                        )
-                    }
-                    // <-- AY
-
-                    updatedEpisodes.add(toChangeEpisode)
-                }
+                        dateUpload = episode.dateUpload.takeIf { it != 0L },
+                        fillermark = true.takeIf { episode.fillermark && !dbEpisode.fillermark },
+                        previewUrl = episode.previewUrl.takeIf { dbEpisode.previewUrl.isNullOrBlank() },
+                    ),
+                )
             }
         }
 
@@ -205,7 +186,7 @@ class SyncEpisodesWithSource(
         // Date fetch is set in such a way that the upper ones will have bigger value than the lower ones
         // Sources MUST return the episodes from most to less recent, which is common.
         var itemCount = newEpisodes.size
-        var updatedToAdd = newEpisodes.map { toAddItem ->
+        val updatedToAdd = newEpisodes.map { toAddItem ->
             var episode = toAddItem.copy(dateFetch = nowMillis + itemCount--)
 
             if (episode.episodeNumber in seenEpisodeNumbers && markDuplicateAsSeen) {
@@ -230,19 +211,8 @@ class SyncEpisodesWithSource(
             episode
         }
 
-        if (removedEpisodes.isNotEmpty()) {
-            val toDeleteIds = removedEpisodes.map { it.id }
-            episodeRepository.removeEpisodesWithIds(toDeleteIds)
-        }
-
-        if (updatedToAdd.isNotEmpty()) {
-            updatedToAdd = episodeRepository.addAll(updatedToAdd)
-        }
-
-        if (updatedEpisodes.isNotEmpty()) {
-            val episodeUpdates = updatedEpisodes.map { it.toEpisodeUpdate() }
-            updateEpisode.awaitAll(episodeUpdates)
-        }
+        val inserted = episodeRepository.reconcile(updatedToAdd, updatedEpisodes, removedEpisodes.map { it.id })
+        renames.forEach { (old, new) -> downloadManager.renameEpisode(source, anime, old, new) }
         updateAnime.awaitUpdateFetchInterval(anime, timeZone, now, fetchWindow)
 
         // Set this anime as updated since episodes were changed
@@ -251,6 +221,24 @@ class SyncEpisodesWithSource(
 
         val excludedScanlators = getExcludedScanlators.await(anime.id).toHashSet()
 
-        return updatedToAdd.filterNot { it.url in changedOrDuplicateSeenUrls || it.scanlator in excludedScanlators }
+        return inserted.filterNot { it.url in changedOrDuplicateSeenUrls || it.scanlator in excludedScanlators }
+    }
+}
+
+internal fun episodeReplacements(previous: List<Episode>, incoming: List<Episode>): Map<String, Episode> {
+    val oldUrls = previous.groupingBy { it.url }.eachCount()
+    val incomingUrls = incoming.groupingBy { it.url }.eachCount()
+    val previousByNumber = previous.groupBy { it.episodeNumber }
+    val incomingByNumber = incoming.groupBy { it.episodeNumber }
+    return buildMap {
+        for (episode in incoming) {
+            val number = episode.episodeNumber
+            if (episode.url in oldUrls || incomingUrls[episode.url] != 1 || !number.isFinite() || number <= 0) continue
+            val old = previousByNumber[number]?.singleOrNull() ?: continue
+            if (oldUrls[old.url] != 1) continue
+            if (old.url !in incomingUrls && incomingByNumber[number]?.size == 1 && old.scanlator == episode.scanlator) {
+                put(episode.url, old)
+            }
+        }
     }
 }
