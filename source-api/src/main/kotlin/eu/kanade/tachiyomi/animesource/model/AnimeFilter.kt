@@ -1,6 +1,16 @@
 package eu.kanade.tachiyomi.animesource.model
 
-sealed class AnimeFilter<T>(val name: String, var state: T) {
+sealed class AnimeFilter<T>(val name: String, var state: T) : Cloneable {
+    internal fun copyForEditing(): AnimeFilter<*> {
+        // Extensions may cast filters to their own subclasses; preserve the concrete type.
+        val copy = super.clone() as AnimeFilter<*>
+        if (copy is Group<*>) {
+            @Suppress("UNCHECKED_CAST")
+            (copy as Group<Any?>).state = copy.state.map { (it as? AnimeFilter<*>)?.copyForEditing() ?: it }
+        }
+        return copy
+    }
+
     open class Header(name: String) : AnimeFilter<Any>(name, 0)
     open class Separator(name: String = "") : AnimeFilter<Any>(name, 0)
     abstract class Select<V>(name: String, val values: Array<V>, state: Int = 0) : AnimeFilter<Int>(
