@@ -62,7 +62,6 @@ import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNow
 import tachiyomi.core.common.util.lang.withIOContext
@@ -81,6 +80,21 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+internal fun UniFile.completedVideo(filename: String): UniFile? {
+    // Match the file that DownloadManager.buildVideo would open.
+    return listFiles().orEmpty().firstOrNull { "video" in it.type.orEmpty() }
+        ?.takeIf { it.name == "$filename.mkv" && it.isFile && it.length() > 0 }
+}
+
+internal fun finalizeEpisode(parent: UniFile, temp: UniFile, directory: String, filename: String): UniFile {
+    checkNotNull(temp.completedVideo(filename)) { "Missing or empty downloaded video" }
+    check(parent.findFile(directory) == null) { "Episode directory already exists" }
+    check(temp.renameTo(directory)) { "Could not move the downloaded episode" }
+    val destination = checkNotNull(parent.findFile(directory)) { "Missing episode directory" }
+    checkNotNull(destination.completedVideo(filename)) { "Cannot open the downloaded video" }
+    return destination
+}
 
 /**
  * This class is the one in charge of downloading episodes.
@@ -365,62 +379,50 @@ class Downloader(
         }
         // <-- AM (CUSTOM_INFORMATION)
 
-        val availSpace = DiskUtil.getAvailableStorageSpace(animeDir)
-        if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
-            download.status = Download.State.ERROR
-            notifier.onError(
-                context.stringResource(AMMR.strings.am_download_insufficient_space),
-                download.episode.name,
-                download.anime.title,
-                download.anime.id,
-            )
-            return
-        }
-
         val episodeDirname = provider.getEpisodeDirName(
             download.episode.name,
             download.episode.scanlator,
             download.episode.url,
         )
-        val tmpDir = animeDir.createDirectory(episodeDirname + TMP_DIR_SUFFIX)!!
-
         try {
-            // AY -->
-            if (download.video == null) {
-                // Pull video from network and add them to download object
-                val hosters = episodeLoader.value.getHosters(download.episode, download.anime, download.source)
-                if (hosters.isEmpty()) {
-                    throw Exception(context.stringResource(AYMR.strings.video_list_empty_error))
+            val internalDownload = downloadPreferences.useExternalDownloader.get() == download.changeDownloader
+            val filename = DiskUtil.buildValidFilename(download.episode.name)
+            val tmpName = episodeDirname + TMP_DIR_SUFFIX
+            val existing = animeDir.findFile(tmpName)
+            val canFinalize = existing?.completedVideo(filename) != null
+            if (!canFinalize) {
+                val availSpace = DiskUtil.getAvailableStorageSpace(animeDir)
+                check(availSpace == -1L || availSpace >= MIN_DISK_SPACE) {
+                    context.stringResource(AMMR.strings.am_download_insufficient_space)
                 }
-                val bestVideo = hosterLoader.value.getBestVideo(download.source, hosters)
-                    ?: throw Exception(context.stringResource(AYMR.strings.video_list_empty_error))
-                download.video = bestVideo
+                if (download.video == null) {
+                    val hosters = episodeLoader.value.getHosters(download.episode, download.anime, download.source)
+                    if (hosters.isEmpty()) error(context.stringResource(AYMR.strings.video_list_empty_error))
+                    download.video = hosterLoader.value.getBestVideo(download.source, hosters)
+                        ?: error(context.stringResource(AYMR.strings.video_list_empty_error))
+                }
             }
-
-            withIOContext {
-                getOrDownloadVideoFile(download, tmpDir)
+            val tmpDir = existing ?: checkNotNull(animeDir.createDirectory(tmpName))
+            if (!canFinalize) {
+                withIOContext { getOrDownloadVideoFile(download, tmpDir, internalDownload) }
             }
-            // <-- AY
-
-            // Do after download completes
-
-            if (!isDownloadSuccessful(download, tmpDir)) {
-                download.status = Download.State.ERROR
-                return
+            val finalDir = if (internalDownload || canFinalize) {
+                finalizeEpisode(animeDir, tmpDir, episodeDirname, filename)
+            } else {
+                // External downloaders receive the destination separately.
+                if (tmpDir.listFiles().orEmpty().size != 1) {
+                    download.status = Download.State.ERROR
+                    return
+                }
+                val externalName = DiskUtil.buildValidFilename("${download.anime.ogTitle} - ${download.episode.name}")
+                tmpDir.findFile("${externalName}_tmp.mkv")?.delete()
+                check(tmpDir.renameTo(episodeDirname))
+                checkNotNull(animeDir.findFile(episodeDirname))
             }
-
-            // AM (CUSTOM_INFORMATION) -->
-            val filename = DiskUtil.buildValidFilename("${download.anime.ogTitle} - ${download.episode.name}")
-            // <-- AM (CUSTOM_INFORMATION)
-            // AY -->
-            tmpDir.findFile("${filename}_tmp.mkv")?.delete()
-            tmpDir.renameTo(episodeDirname)
-            // <-- AY
-
+            DiskUtil.createNoMediaFile(finalDir, context)
             cache.addEpisode(episodeDirname, animeDir, download.anime)
-
-            DiskUtil.createNoMediaFile(tmpDir, context)
-
+            download.video?.status = Video.State.READY
+            download.progress = 100
             download.status = Download.State.DOWNLOADED
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
@@ -442,6 +444,7 @@ class Downloader(
     private suspend fun getOrDownloadVideoFile(
         download: Download,
         tmpDir: UniFile,
+        internalDownload: Boolean,
     ) {
         val video = download.video!!
 
@@ -457,7 +460,7 @@ class Downloader(
         tmpDir.findFile("$filename.tmp")?.delete()
 
         // Try to find the video file
-        val videoFile = tmpDir.listFiles()?.firstOrNull { it.name!!.startsWith("$filename.mkv") }
+        val videoFile = tmpDir.completedVideo(filename)
 
         try {
             // If the video is already downloaded, do nothing. Otherwise download from network
@@ -470,7 +473,7 @@ class Downloader(
                     download.progress = 0
 
                     // If videoFile is not existing then download it
-                    if (downloadPreferences.useExternalDownloader.get() == download.changeDownloader) {
+                    if (internalDownload) {
                         progressJob = scope.launch {
                             while (download.status == Download.State.DOWNLOADING) {
                                 delay(50.milliseconds)
@@ -508,17 +511,16 @@ class Downloader(
                 }
             }
 
-            video.videoUrl = file.uri.path ?: ""
-            download.progress = 100
-            video.status = Video.State.READY
-            httpServer?.stop()
-            progressJob?.cancel()
+            if (!internalDownload) {
+                video.videoUrl = file.uri.path ?: ""
+            }
         } catch (e: Exception) {
-            httpServer?.stop()
             if (e is CancellationException) throw e
             video.status = Video.State.ERROR
-            notifier.onError(e.message, download.episode.name, download.anime.title, download.anime.id)
+            throw e
+        } finally {
             progressJob?.cancel()
+            httpServer?.stop()
         }
     }
 
@@ -873,21 +875,6 @@ class Downloader(
             throw e
         }
     }
-
-    /**
-     * Checks if the download was successful.
-     *
-     * @param download the download to check.
-     * @param tmpDir the directory where the download is currently stored.
-     */
-    private fun isDownloadSuccessful(
-        download: Download,
-        tmpDir: UniFile,
-    ): Boolean {
-        val downloadedVideo = tmpDir.listFiles().orEmpty().filterNot { it.extension == ".tmp" }
-        return downloadedVideo.size == 1
-    }
-    // <-- AY
 
     /**
      * Returns true if all the queued downloads are in DOWNLOADED or ERROR state.
