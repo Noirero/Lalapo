@@ -1135,12 +1135,7 @@ class AnimeViewModel(
 
             if (!shouldPromptTrackingUpdate) return@launchIO
             if (autoTrackState == AutoTrackState.ALWAYS) {
-                trackEpisode.await(context, animeId, maxEpisodeNumber)
-                withUIContext {
-                    context.toast(
-                        context.stringResource(AYMR.strings.trackers_updated_summary_anime, maxEpisodeNumber.toInt()),
-                    )
-                }
+                reportTrackerDelivery(maxEpisodeNumber)
                 return@launchIO
             }
 
@@ -1152,9 +1147,24 @@ class AnimeViewModel(
             )
 
             if (result == SnackbarResult.ActionPerformed) {
-                trackEpisode.await(context, animeId, maxEpisodeNumber)
+                reportTrackerDelivery(maxEpisodeNumber)
             }
         }
+    }
+
+    private suspend fun reportTrackerDelivery(episode: Double) {
+        val results = trackEpisode.await(context, animeId, episode)
+        if (results.isEmpty()) return
+        val message = results.groupBy({ it.second }, { (id, _) -> trackerManager.get(id)?.name ?: id.toString() })
+            .entries.joinToString("\n") { (status, names) ->
+                val label = when (status) {
+                    TrackEpisode.Delivery.Sent -> AMMR.strings.tracker_progress_sent
+                    TrackEpisode.Delivery.Queued -> AMMR.strings.tracker_progress_queued
+                    TrackEpisode.Delivery.Skipped -> AMMR.strings.tracker_progress_skipped
+                }
+                context.stringResource(label, names.joinToString())
+            }
+        snackbarHostState.showSnackbar(message, withDismissAction = true)
     }
 
     private suspend fun refreshTrackers(
