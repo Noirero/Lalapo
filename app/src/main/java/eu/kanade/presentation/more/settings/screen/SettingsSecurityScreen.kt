@@ -51,6 +51,7 @@ object SettingsSecurityScreen : SearchableSettings {
                     onValueChanged = {
                         (context as FragmentActivity).authenticate(
                             title = context.stringResource(MR.strings.lock_with_biometrics),
+                            requireAuthentication = true,
                         )
                     },
                 ),
@@ -69,6 +70,7 @@ object SettingsSecurityScreen : SearchableSettings {
                     onValueChanged = {
                         (context as FragmentActivity).authenticate(
                             title = context.stringResource(MR.strings.lock_when_idle),
+                            requireAuthentication = true,
                         )
                     },
                 ),

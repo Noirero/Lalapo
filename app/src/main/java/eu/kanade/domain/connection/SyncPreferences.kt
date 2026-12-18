@@ -30,7 +30,7 @@ class SyncPreferences(
         "",
     )
 
-    val lastSyncEtag: Preference<String> = preferenceStore.getString("sync_etag", "")
+    val lastSyncEtag: Preference<String> = preferenceStore.getString(ETAG_KEY, "")
 
     val syncInterval: Preference<Int> = preferenceStore.getInt("sync_interval", 0)
 
@@ -48,7 +48,7 @@ class SyncPreferences(
     fun isSyncEnabled() = googleDriveRefreshToken.get().isNotBlank() || clientAPIKey.get().isNotBlank()
 
     fun uniqueDeviceID(): String {
-        val uniqueIDPreference = preferenceStore.getString("unique_device_id", "")
+        val uniqueIDPreference = preferenceStore.getString(DEVICE_ID_KEY, "")
 
         // Retrieve the current value of the preference
         var uniqueID = uniqueIDPreference.get()
@@ -109,6 +109,13 @@ class SyncPreferences(
             .set(syncTriggerOptions.syncOnEpisodeSeen)
         preferenceStore.getBoolean("sync_on_episode_open", false)
             .set(syncTriggerOptions.syncOnEpisodeOpen)
+    }
+
+    companion object {
+        private const val DEVICE_ID_KEY = "unique_device_id"
+        private const val ETAG_KEY = "sync_etag"
+
+        val deviceLocalKeys = setOf(DEVICE_ID_KEY, ETAG_KEY)
     }
 }
 // <-- AM (SYNC)

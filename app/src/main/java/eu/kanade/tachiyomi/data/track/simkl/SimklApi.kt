@@ -23,6 +23,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -67,26 +70,27 @@ class SimklApi(
         ).awaitSuccess()
     }
 
-    private suspend fun updateRating(track: Track, mediaType: String) {
+    suspend fun updateRating(track: Track) {
+        val type = track.tracking_url.substringAfter("simkl.com").trimStart('/').substringBefore('/')
+        val mediaType = if (type == "movies" || type == "movie") "movies" else "shows"
+        val removing = track.score == 0.0
+        require(track.score in 0.0..10.0 && track.score % 1.0 == 0.0)
         val payload = buildJsonObject {
             putJsonArray(mediaType) {
                 addJsonObject {
                     putJsonObject("ids") {
                         put("simkl", track.remote_id)
                     }
-                    put("rating", track.score.toInt())
+                    if (!removing) put("rating", track.score.toInt())
                 }
             }
         }.toString().toRequestBody(jsonMime)
 
-        if (track.score == 0.0) {
-            authClient.newCall(
-                POST("$API_URL/sync/ratings/remove", body = payload),
-            ).awaitSuccess()
-        } else {
-            authClient.newCall(
-                POST("$API_URL/sync/ratings", body = payload),
-            ).awaitSuccess()
+        val endpoint = if (removing) "ratings/remove" else "ratings"
+        authClient.newCall(POST("$API_URL/sync/$endpoint", body = payload)).awaitSuccess().use { response ->
+            val result = json.parseToJsonElement(response.body.string()).jsonObject
+            val counts = result[if (removing) "deleted" else "added"]?.jsonObject
+            check(counts?.get(mediaType)?.jsonPrimitive?.intOrNull == 1) { "Simkl did not accept the rating" }
         }
     }
 
@@ -139,7 +143,7 @@ class SimklApi(
             // add to correct list
             addToList(track, mediaType)
             // update rating
-            updateRating(track, mediaType)
+            updateRating(track)
 
             track
         }

@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,8 @@ import tachiyomi.presentation.core.i18n.stringResource
 
 class WebViewWindow(webContent: WebContent, val navigator: WebViewNavigator) {
     var state by mutableStateOf(WebViewState(webContent))
+    var address by mutableStateOf((webContent as? WebContent.Url)?.url.orEmpty())
+    var showCloudflareHelp by mutableStateOf(false)
     var popupMessage: Message? = null
         private set
     var webView: WebView? = null
@@ -97,29 +100,26 @@ fun WebViewScreenContent(
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
 
-    var currentUrl by remember { mutableStateOf(url) }
-    var showCloudflareHelp by remember { mutableStateOf(false) }
+    val currentUrl = currentWindow.address
+    LaunchedEffect(currentWindow, currentUrl) { onUrlChange(currentUrl) }
     var isActive by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
         onDispose { isActive = false }
     }
 
-    val webClient = remember {
+    val webClient = remember(currentWindow) {
         object : AccompanistWebViewClient() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                url?.let {
-                    currentUrl = it
-                    onUrlChange(it)
-                }
+                url?.let { currentWindow.address = it }
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 scope.launch {
                     val html = view.getHtml()
-                    showCloudflareHelp = "window._cf_chl_opt" in html || "Ray ID is" in html
+                    currentWindow.showCloudflareHelp = "window._cf_chl_opt" in html || "Ray ID is" in html
                 }
             }
 
@@ -129,10 +129,7 @@ fun WebViewScreenContent(
                 isReload: Boolean,
             ) {
                 super.doUpdateVisitedHistory(view, url, isReload)
-                url?.let {
-                    currentUrl = it
-                    onUrlChange(it)
-                }
+                url?.let { currentWindow.address = it }
             }
 
             override fun shouldOverrideUrlLoading(
@@ -157,7 +154,7 @@ fun WebViewScreenContent(
         }
     }
 
-    val webChromeClient = remember {
+    val webChromeClient = remember(currentWindow) {
         object : AccompanistWebChromeClient() {
             override fun onCreateWindow(
                 view: WebView,
@@ -166,7 +163,7 @@ fun WebViewScreenContent(
                 resultMsg: Message,
             ): Boolean {
                 // if it wasn't initiated by a user gesture, we should ignore it like a normal browser would
-                if (isUserGesture) {
+                if (isUserGesture && windowStack.lastItemOrNull === currentWindow) {
                     windowStack.push(WebViewWindow(resultMsg, WebViewNavigator(coroutineScope)))
                     return true
                 }
@@ -260,19 +257,27 @@ fun WebViewScreenContent(
                                         title = stringResource(MR.strings.action_webview_refresh),
                                         onClick = { navigator.reload() },
                                     ),
-                                    AppBar.OverflowAction(
-                                        title = stringResource(MR.strings.action_share),
-                                        onClick = { onShare(currentUrl) },
-                                    ),
-                                    AppBar.OverflowAction(
-                                        title = stringResource(MR.strings.action_open_in_browser),
-                                        onClick = { onOpenInBrowser(currentUrl) },
-                                    ),
-                                    AppBar.OverflowAction(
-                                        title = stringResource(MR.strings.pref_clear_cookies),
-                                        onClick = { onClearCookies(currentUrl) },
-                                    ),
                                 ).toMutableList().apply {
+                                    if (currentUrl.isNotBlank()) {
+                                        add(
+                                            AppBar.OverflowAction(
+                                                title = stringResource(MR.strings.action_share),
+                                                onClick = { onShare(currentWindow.address) },
+                                            ),
+                                        )
+                                        add(
+                                            AppBar.OverflowAction(
+                                                title = stringResource(MR.strings.action_open_in_browser),
+                                                onClick = { onOpenInBrowser(currentWindow.address) },
+                                            ),
+                                        )
+                                        add(
+                                            AppBar.OverflowAction(
+                                                title = stringResource(MR.strings.pref_clear_cookies),
+                                                onClick = { onClearCookies(currentWindow.address) },
+                                            ),
+                                        )
+                                    }
                                     if (windowStack.size > 1) {
                                         add(
                                             0,
@@ -288,7 +293,7 @@ fun WebViewScreenContent(
                         },
                     )
 
-                    if (showCloudflareHelp) {
+                    if (currentWindow.showCloudflareHelp) {
                         Surface(
                             modifier = Modifier.padding(8.dp),
                         ) {

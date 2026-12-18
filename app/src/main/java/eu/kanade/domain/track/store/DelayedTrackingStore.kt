@@ -5,8 +5,7 @@ import androidx.core.content.edit
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import logcat.LogPriority
-import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.track.model.Track
 
 @Inject
 @SingleIn(AppScope::class)
@@ -17,33 +16,38 @@ class DelayedTrackingStore(context: Context) {
      */
     private val preferences = context.getSharedPreferences("tracking_queue", Context.MODE_PRIVATE)
 
-    fun add(trackId: Long, lastEpisodeSeen: Double) {
-        val previousLastEpisodeSeen = preferences.getFloat(trackId.toString(), 0f)
-        if (lastEpisodeSeen > previousLastEpisodeSeen) {
-            logcat(LogPriority.DEBUG) { "Queuing track item: $trackId, last episode seen: $lastEpisodeSeen" }
-            preferences.edit {
-                putFloat(trackId.toString(), lastEpisodeSeen.toFloat())
-            }
+    @Synchronized
+    fun add(track: Track, episode: Double) {
+        val key = keyFor(track)
+        if (episode > preferences.getFloat(key, 0f)) {
+            preferences.edit { putFloat(key, episode.toFloat()) }
         }
     }
 
-    fun remove(trackId: Long) {
-        preferences.edit {
-            remove(trackId.toString())
+    @Synchronized
+    fun remove(item: DelayedTrackingItem) {
+        if (preferences.getFloat(item.key, 0f) <= item.lastEpisodeSeen.toFloat()) {
+            preferences.edit { remove(item.key) }
         }
     }
 
     fun getItems(): List<DelayedTrackingItem> {
-        return preferences.all.mapNotNull {
-            DelayedTrackingItem(
-                trackId = it.key.toLong(),
-                lastEpisodeSeen = it.value.toString().toFloat(),
-            )
-        }
+        return preferences.all.mapNotNull { (key, value) -> parse(key, value) }
     }
 
-    data class DelayedTrackingItem(
-        val trackId: Long,
-        val lastEpisodeSeen: Float,
-    )
+    data class DelayedTrackingItem(val key: String, val trackId: Long, val lastEpisodeSeen: Double) {
+        fun matches(track: Track) = key == keyFor(track)
+    }
+
+    companion object {
+        fun keyFor(track: Track) = "${track.id}:${track.animeId}:${track.trackerId}:${track.remoteId}"
+
+        internal fun parse(key: String, value: Any?): DelayedTrackingItem? {
+            // Legacy numeric keys may be anime IDs or track IDs. Never replay them by guessing.
+            val parts = key.split(':')
+            if (parts.size != 4 || parts.any { it.toLongOrNull() == null }) return null
+            if (value !is Float || !value.isFinite() || value <= 0) return null
+            return DelayedTrackingItem(key, parts.first().toLong(), value.toDouble())
+        }
+    }
 }

@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupEpisode
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.backup.restore.SeasonParents
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import tachiyomi.data.Database
@@ -62,38 +63,25 @@ class AnimeRestorer(
             )
     }
 
-    suspend fun restore(
+    internal suspend fun restore(
         backupAnime: BackupAnime,
         backupCategories: List<BackupCategory>,
         // AM (CUSTOM_INFORMATION) -->
         customInfo: CustomAnimeInfo?,
         // <-- AM (CUSTOM_INFORMATION)
         // AY -->
-        backupSeasons: List<BackupAnime>,
+        parents: SeasonParents,
         // <-- AY
     ) {
         database.transaction {
             val dbAnime = findExistingAnime(backupAnime)
-            val anime = backupAnime.getAnimeImpl()
+            val parentId = parents.resolve(backupAnime) { findExistingAnime(it)?.id }
+            val anime = backupAnime.getAnimeImpl().copy(parentId = parentId ?: dbAnime?.parentId)
             val restoredAnime = if (dbAnime == null) {
                 restoreNewAnime(anime)
             } else {
                 restoreExistingAnime(anime, dbAnime)
             }
-
-            // AY -->
-            backupSeasons.forEach { bs ->
-                val dbAnime = findExistingAnime(bs)
-                val anime = bs.getAnimeImpl().copy(
-                    parentId = restoredAnime.id,
-                )
-                if (dbAnime == null) {
-                    restoreNewAnime(anime)
-                } else {
-                    restoreExistingAnime(anime, dbAnime)
-                }
-            }
-            // <-- AY
 
             restoreAnimeDetails(
                 anime = restoredAnime,

@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.backup.restore.restorers
 import android.content.Context
 import android.util.Log
 import dev.zacsweers.metro.Inject
+import eu.kanade.domain.connection.SyncPreferences
 import eu.kanade.tachiyomi.animesource.sourcePreferences
 import eu.kanade.tachiyomi.data.backup.create.BackupCreateJob
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
@@ -35,7 +36,7 @@ class PreferenceRestorer(
         strict: Boolean = false,
     ) {
         restorePreferences(
-            preferences,
+            preferences.filterNot { it.key in SyncPreferences.deviceLocalKeys },
             preferenceStore,
             backupCategories,
             strict,

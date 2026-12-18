@@ -6,7 +6,9 @@ import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.domain.track.service.DelayedTrackingUpdateJob
 import eu.kanade.domain.track.store.DelayedTrackingStore
+import eu.kanade.domain.track.store.DelayedTrackingStore.DelayedTrackingItem
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.util.system.isOnline
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import logcat.LogPriority
@@ -23,29 +25,39 @@ class TrackEpisode(
     private val delayedTrackingStore: DelayedTrackingStore,
 ) {
 
-    suspend fun await(context: Context, animeId: Long, episodeNumber: Double, setupJobOnFailure: Boolean = true) {
+    suspend fun await(context: Context, animeId: Long, episodeNumber: Double, retry: DelayedTrackingItem? = null) {
         withNonCancellableContext {
             val tracks = getTracks.await(animeId)
             if (tracks.isEmpty()) return@withNonCancellableContext
 
             tracks.mapNotNull { track ->
+                if (retry != null && !retry.matches(track)) return@mapNotNull null
                 val service = trackerManager.get(track.trackerId)
                 if (service == null || !service.isLoggedIn || episodeNumber <= track.lastEpisodeSeen) {
+                    return@mapNotNull null
+                }
+                if (!context.isOnline()) {
+                    delayedTrackingStore.add(track, episodeNumber)
+                    if (retry == null) DelayedTrackingUpdateJob.setupTask(context)
                     return@mapNotNull null
                 }
 
                 async {
                     runCatching {
                         try {
-                            val updatedTrack = service.refresh(track.toDbTrack())
-                                .toDomainTrack(idRequired = true)!!
-                                .copy(lastEpisodeSeen = episodeNumber)
-                            service.update(updatedTrack.toDbTrack(), true)
+                            val refreshed = service.refresh(track.toDbTrack()).toDomainTrack(idRequired = true)!!
+                            val progress = maxOf(episodeNumber, refreshed.lastEpisodeSeen)
+                            val updatedTrack = refreshed.copy(lastEpisodeSeen = progress)
+                            if (progress > refreshed.lastEpisodeSeen) {
+                                service.update(updatedTrack.toDbTrack(), true)
+                            }
                             insertTrack.await(updatedTrack)
-                            delayedTrackingStore.remove(track.id)
+                            delayedTrackingStore.remove(
+                                DelayedTrackingItem(DelayedTrackingStore.keyFor(track), track.id, progress),
+                            )
                         } catch (e: Exception) {
-                            delayedTrackingStore.add(track.id, episodeNumber)
-                            if (setupJobOnFailure) {
+                            delayedTrackingStore.add(track, episodeNumber)
+                            if (retry == null) {
                                 DelayedTrackingUpdateJob.setupTask(context)
                             }
                             throw e
