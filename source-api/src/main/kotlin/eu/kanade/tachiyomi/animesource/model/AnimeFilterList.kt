@@ -7,6 +7,8 @@ data class AnimeFilterList(val list: List<AnimeFilter<*>>) : List<AnimeFilter<*>
 
     constructor(vararg fs: AnimeFilter<*>) : this(if (fs.isNotEmpty()) fs.asList() else emptyList())
 
+    fun copyForEditing() = AnimeFilterList(list.map { it.copyForEditing() })
+
     override fun equals(other: Any?): Boolean {
         return false
     }
