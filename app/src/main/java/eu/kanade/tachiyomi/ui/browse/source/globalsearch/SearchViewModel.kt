@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -66,6 +67,7 @@ abstract class SearchViewModel(
             { (map[it] as? SearchItemResult.Success)?.isEmpty ?: true },
             { "${it.id}" !in pinnedSources },
             { "${it.name.lowercase()} (${it.lang})" },
+            { it.id },
         )
     }
 
@@ -133,28 +135,28 @@ abstract class SearchViewModel(
         if (query.isNullOrBlank()) return
 
         val sameQuery = this.lastQuery == query
-        if (sameQuery && this.lastSourceFilter == sourceFilter) return
+        if (sameQuery && this.lastSourceFilter == sourceFilter &&
+            state.value.items.values.none { it is SearchItemResult.Error }
+        ) {
+            return
+        }
 
         this.lastQuery = query
         this.lastSourceFilter = sourceFilter
 
         searchJob?.cancel()
+        val generation = state.value.generation + 1
+        state.update { it.copy(generation = generation, items = if (sameQuery) it.items else emptyMap()) }
 
         searchJob = viewModelScope.launchIO {
             val sources = getSelectedSources()
 
-            // Reuse previous results if possible
-            if (sameQuery) {
-                val existingResults = state.value.items
-                updateItems(
-                    sources
-                        .associateWith { existingResults[it] ?: SearchItemResult.Loading },
-                )
-            } else {
-                updateItems(
-                    sources
-                        .associateWith { SearchItemResult.Loading },
-                )
+            state.update { current ->
+                if (!isActive || current.generation != generation) return@update current
+                val items = sources.associateWith {
+                    current.items[it] as? SearchItemResult.Success ?: SearchItemResult.Loading
+                }
+                current.copy(items = items.toSortedMap(sortComparator(items)))
             }
 
             sources.map { source ->
@@ -163,7 +165,7 @@ abstract class SearchViewModel(
                         return@async
                     }
 
-                    try {
+                    val result = try {
                         val page = withContext(coroutineDispatcher) {
                             source.getSearchAnime(1, query, source.getFilterList())
                         }
@@ -173,31 +175,21 @@ abstract class SearchViewModel(
                             .distinctBy { it.url }
                             .let { networkToLocalAnime(it) }
 
-                        if (isActive) {
-                            updateItem(source, SearchItemResult.Success(titles))
-                        }
+                        SearchItemResult.Success(titles)
                     } catch (e: Exception) {
-                        if (isActive) {
-                            updateItem(source, SearchItemResult.Error(e))
-                        }
+                        ensureActive()
+                        SearchItemResult.Error(e)
+                    }
+
+                    state.update { current ->
+                        if (!isActive || current.generation != generation) return@update current
+                        val items = current.items + (source to result)
+                        current.copy(items = items.toSortedMap(sortComparator(items)))
                     }
                 }
             }
                 .awaitAll()
         }
-    }
-
-    private fun updateItems(items: Map<AnimeSource, SearchItemResult>) {
-        state.update {
-            it.copy(
-                items = items
-                    .toSortedMap(sortComparator(items)),
-            )
-        }
-    }
-
-    private fun updateItem(source: AnimeSource, result: SearchItemResult) {
-        updateItems(state.value.items + (source to result))
     }
 
     fun setMigrateDialog(currentId: Long, target: Anime) {
@@ -225,6 +217,7 @@ abstract class SearchViewModel(
         val onlyShowHasResults: Boolean = false,
         val items: Map<AnimeSource, SearchItemResult> = mapOf(),
         val dialog: Dialog? = null,
+        val generation: Long = 0,
     ) {
         val progress: Int = items.count { it.value !is SearchItemResult.Loading }
         val total: Int = items.size
