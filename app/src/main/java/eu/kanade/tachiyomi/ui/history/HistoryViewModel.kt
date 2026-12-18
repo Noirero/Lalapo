@@ -154,21 +154,19 @@ class HistoryViewModel(
 
     fun removeFromHistory(history: HistoryWithRelations) {
         viewModelScope.launchIO {
-            removeHistory.await(history)
+            if (!removeHistory.await(history)) _events.send(Event.InternalError)
         }
     }
 
     fun removeAllFromHistory(animeId: Long) {
         viewModelScope.launchIO {
-            removeHistory.await(animeId)
+            if (!removeHistory.await(animeId)) _events.send(Event.InternalError)
         }
     }
 
     fun removeAllHistory() {
         viewModelScope.launchIO {
-            val result = removeHistory.awaitAll()
-            if (!result) return@launchIO
-            _events.send(Event.HistoryCleared)
+            _events.send(if (removeHistory.awaitAll()) Event.HistoryCleared else Event.InternalError)
         }
     }
 

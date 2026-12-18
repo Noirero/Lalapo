@@ -13,11 +13,11 @@ class RemoveHistory(
         return repository.deleteAllHistory()
     }
 
-    suspend fun await(history: HistoryWithRelations) {
-        repository.resetHistory(history.id)
+    suspend fun await(history: HistoryWithRelations): Boolean {
+        return repository.resetHistory(history.id)
     }
 
-    suspend fun await(animeId: Long) {
-        repository.resetHistoryByAnimeId(animeId)
+    suspend fun await(animeId: Long): Boolean {
+        return repository.resetHistoryByAnimeId(animeId)
     }
 }

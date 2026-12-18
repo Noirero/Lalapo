@@ -6,6 +6,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -36,26 +37,24 @@ class HistoryRepositoryImpl(
         return database.historyQueries.getHistoryByAnimeId(animeId, HistoryMapper::mapHistory).awaitAsList()
     }
 
-    override suspend fun resetHistory(historyId: Long) {
-        try {
-            database.historyQueries.resetHistoryById(historyId)
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e)
-        }
+    override suspend fun resetHistory(historyId: Long): Boolean = remove {
+        database.historyQueries.resetHistoryById(historyId)
     }
 
-    override suspend fun resetHistoryByAnimeId(animeId: Long) {
-        try {
-            database.historyQueries.resetHistoryByAnimeId(animeId)
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e)
-        }
+    override suspend fun resetHistoryByAnimeId(animeId: Long): Boolean = remove {
+        database.historyQueries.resetHistoryByAnimeId(animeId)
     }
 
-    override suspend fun deleteAllHistory(): Boolean {
+    override suspend fun deleteAllHistory(): Boolean = remove {
+        database.historyQueries.removeAllHistory()
+    }
+
+    private inline fun remove(action: () -> Unit): Boolean {
         return try {
-            database.historyQueries.removeAllHistory()
+            action()
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
             false

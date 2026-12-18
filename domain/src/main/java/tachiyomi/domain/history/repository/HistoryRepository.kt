@@ -13,9 +13,9 @@ interface HistoryRepository {
 
     suspend fun getHistoryByAnimeId(animeId: Long): List<History>
 
-    suspend fun resetHistory(historyId: Long)
+    suspend fun resetHistory(historyId: Long): Boolean
 
-    suspend fun resetHistoryByAnimeId(animeId: Long)
+    suspend fun resetHistoryByAnimeId(animeId: Long): Boolean
 
     suspend fun deleteAllHistory(): Boolean
 
