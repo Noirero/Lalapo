@@ -196,20 +196,15 @@ class BackupRestorer(
         categoriesRestoreJob: Job?,
     ) = launch {
         categoriesRestoreJob?.join()
-        animeRestorer.sortByNew(backupAnimes)
+        val parents = SeasonParents(backupAnimes)
+        parents.rootsFirst(animeRestorer.sortByNew(backupAnimes))
             .chunked(100)
             .forEach { chunk ->
                 val restoredAsBatch = try {
                     database.transaction {
                         chunk.forEach {
                             ensureActive()
-                            // AY -->
-                            val seasons = backupAnimes.filter { s -> s.parentId == it.id }
-                            // <-- AY
-                            // AM (CUSTOM_INFORMATION) -->
-                            val customInfo = it.getCustomAnimeInfo()
-                            // <-- AM (CUSTOM_INFORMATION)
-                            animeRestorer.restore(it, backupCategories, customInfo, seasons)
+                            animeRestorer.restore(it, backupCategories, it.getCustomAnimeInfo(), parents)
                         }
                     }
                     true
@@ -225,14 +220,8 @@ class BackupRestorer(
                     chunk.forEach {
                         ensureActive()
 
-                        // AY -->
-                        val seasons = backupAnimes.filter { s -> s.parentId == it.id }
-                        // <-- AY
                         try {
-                            // AM (CUSTOM_INFORMATION) -->
-                            val customInfo = it.getCustomAnimeInfo()
-                            // <-- AM (CUSTOM_INFORMATION)
-                            animeRestorer.restore(it, backupCategories, customInfo, seasons)
+                            animeRestorer.restore(it, backupCategories, it.getCustomAnimeInfo(), parents)
                         } catch (e: Exception) {
                             ensureActive()
                             val sourceName = sourceMapping[it.source] ?: it.source.toString()
