@@ -162,6 +162,16 @@ class EpisodeRecognitionTest {
     }
 
     @Test
+    fun `separated resolutions do not become fractional episodes`() {
+        assertEpisode("Series", "E03.1080p", 3.0)
+        assertEpisode("Series", "E03-720P", 3.0)
+        assertEpisode("Series", "S02E03.1080p.WEB", 3.0)
+        assertEpisode("Series", "E03.5.1080p", 3.5)
+        assertEpisode("Series", "E03.5", 3.5)
+        EpisodeRecognition.parseEpisodeNumber("Series", "E03.1080p", 4.0) shouldBe 4.0
+    }
+
+    @Test
     fun `Episodes containing tags`() {
         val animeTitle = "random"
 
