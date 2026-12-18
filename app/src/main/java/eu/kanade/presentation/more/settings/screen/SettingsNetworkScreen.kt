@@ -64,21 +64,23 @@ object SettingsNetworkScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_clear_webview_data),
                         onClick = {
                             try {
-                                WebView(context).run {
-                                    setDefaultSettings()
-                                    clearCache(true)
-                                    clearFormData()
-                                    clearHistory()
-                                    clearSslPreferences()
+                                val webView = WebView(context)
+                                try {
+                                    webView.setDefaultSettings()
+                                    webView.clearCache(true)
+                                    webView.clearFormData()
+                                    webView.clearHistory()
+                                    webView.clearSslPreferences()
+                                } finally {
+                                    webView.destroy()
                                 }
                                 WebStorage.getInstance().deleteAllData()
-                                context.applicationInfo?.dataDir?.let {
-                                    File("$it/app_webview/").deleteRecursively()
-                                }
+                                val directory = File(context.dataDir, "app_webview")
+                                check(directory.deleteRecursively() && !directory.exists())
                                 context.toast(MR.strings.webview_data_deleted)
                             } catch (e: Throwable) {
                                 logcat(LogPriority.ERROR, e)
-                                context.toast(MR.strings.cache_delete_error)
+                                context.toast(MR.strings.webview_data_delete_error)
                             }
                         },
                     ),
