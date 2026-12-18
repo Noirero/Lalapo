@@ -85,6 +85,17 @@ class CategoriesRestorerIntegrationTest {
     }
 
     @Test
+    fun firstSyncDoesNotMoveExistingCategoriesWithoutSetMetadata() = runBlocking {
+        val existing = BackupCategory("Existing", 0, 900)
+        restorer(listOf(existing), listOf(BackupCategorySet("local", "Local", 1, listOf(900))))
+        val before = database.category_setsQueries.getSetAssignments().awaitAsList().single()
+        restorer(listOf(existing, BackupCategory("New", 1, 901)), isSync = true)
+        val after = database.category_setsQueries.getSetAssignments().awaitAsList()
+        assertEquals(before, after.single { it.category_id == before.category_id })
+        assertEquals(2, after.size)
+    }
+
+    @Test
     fun duplicateSyncKeyInPayloadReusesOnePersistedSet() = runBlocking {
         val categories = listOf(
             BackupCategory("First", 0, 501),

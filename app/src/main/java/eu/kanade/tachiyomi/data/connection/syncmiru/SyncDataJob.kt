@@ -17,11 +17,13 @@ import androidx.work.WorkerParameters
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.connection.SyncPreferences
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
+import eu.kanade.tachiyomi.data.backup.restore.restoreMutex
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.app.di.appGraph
@@ -54,12 +56,22 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             }
         }
 
-        setForegroundSafely()
+        if (!restoreMutex.tryLock()) return Result.retry()
+        return try {
+            runSync()
+        } finally {
+            restoreMutex.unlock()
+        }
+    }
 
+    private suspend fun runSync(): Result {
+        setForegroundSafely()
         syncPreferences.lastSyncError.set("")
         return try {
             syncManager.syncData()
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             syncPreferences.lastSyncError.set(e.message ?: "Sync failed")
             logcat(LogPriority.ERROR, e)

@@ -2,36 +2,53 @@
 package eu.kanade.tachiyomi.data.connection.syncmiru
 
 import android.content.Context
-import android.net.Uri
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.connection.SyncPreferences
+import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupAnime
 import eu.kanade.tachiyomi.data.backup.models.BackupEpisode
-import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.data.backup.restore.restorers.AnimeRestorer
 import eu.kanade.tachiyomi.data.connection.syncmiru.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.connection.syncmiru.service.SyncData
+import eu.kanade.tachiyomi.data.connection.syncmiru.service.SyncService
 import eu.kanade.tachiyomi.data.connection.syncmiru.service.SyncYomiSyncService
-import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.Episodes
 import tachiyomi.data.anime.AnimeMapper.mapAnime
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.category.interactor.GetCategories
-import java.io.File
-import java.io.IOException
-import java.util.Date
 import kotlin.system.measureTimeMillis
 import logcat.logcat as log
+
+internal suspend fun syncProviders(
+    services: List<SyncService>,
+    local: SyncData,
+    apply: suspend (Backup) -> Unit,
+    complete: () -> Unit,
+) {
+    check(services.isNotEmpty()) { "No sync provider configured" }
+    // Do not let preferences restored from one provider redirect the next upload.
+    val results = services.map { service ->
+        currentCoroutineContext().ensureActive()
+        checkNotNull(service.doSync(local)) { "Sync provider failed" }
+    }
+    for (result in results) {
+        currentCoroutineContext().ensureActive()
+        if (result !== local.backup) apply(result)
+    }
+    currentCoroutineContext().ensureActive()
+    complete()
+}
 
 /**
  * A manager to handle synchronization tasks in the app, such as updating
@@ -46,6 +63,8 @@ class SyncManager(
     private val syncPreferences: SyncPreferences,
     private val getCategories: GetCategories,
     private val backupCreatorFactory: BackupCreator.Factory,
+    private val backupRestorerFactory: BackupRestorer.Factory,
+    private val backupNotifier: BackupNotifier,
     private val notifier: SyncNotifier,
     private val animeRestorer: AnimeRestorer,
 ) {
@@ -103,106 +122,38 @@ class SyncManager(
             backup = backup,
         )
 
-        // AM (SYNC_DRIVE) -->
-        if (syncPreferences.googleDriveRefreshToken.get().isNotBlank()) {
-            val syncService = GoogleDriveSyncService(context, json, syncPreferences)
-            syncWithBackup(databaseAnime, backup, syncData, syncService.doSync(syncData))
-        }
-        // <-- AM (SYNC_DRIVE)
-
-        // AM (SYNC_YOMI) -->
-        if (syncPreferences.clientAPIKey.get().isNotBlank()) {
-            val syncService = SyncYomiSyncService(context, json, syncPreferences, notifier)
-            syncWithBackup(databaseAnime, backup, syncData, syncService.doSync(syncData))
-        }
-        // <-- AM (SYNC_YOMI)
-    }
-
-    private suspend fun syncWithBackup(
-        databaseAnime: List<Anime>,
-        backup: Backup,
-        syncData: SyncData,
-        remoteBackup: Backup?,
-    ) {
-        if (remoteBackup == null) {
-            log(LogPriority.DEBUG) { "Skip restore due to network issues" }
-            // should we call showSyncError?
-            return
-        }
-
-        if (remoteBackup === syncData.backup) {
-            // nothing changed
-            syncPreferences.lastSyncTimestamp.set(Date().time)
-            notifier.showSyncSuccess("Sync completed successfully")
-            return
-        }
-
-        // Stop the sync early if the remote backup is null or empty
-        if (remoteBackup.backupAnime.isEmpty()) {
-            notifier.showSyncError("No data found on remote server.")
-            return
-        }
-
-        // Check if it's first sync based on lastSyncTimestamp
-        if (syncPreferences.lastSyncTimestamp.get() == 0L && databaseAnime.isNotEmpty()) {
-            // It's first sync no need to restore data. (just update remote data)
-            syncPreferences.lastSyncTimestamp.set(Date().time)
-            notifier.showSyncSuccess("Updated remote data successfully")
-            return
-        }
-
-        val (animeFilteredFavorites, animeNonFavorites) = animeFilterFavorites(remoteBackup)
-        animeUpdateNonFavorites(animeNonFavorites)
-
-        val newSyncData = backup.copy(
-            backupAnime = animeFilteredFavorites,
-            backupCategories = remoteBackup.backupCategories,
-            backupSources = remoteBackup.backupSources,
-            backupPreferences = remoteBackup.backupPreferences,
-            backupSourcePreferences = remoteBackup.backupSourcePreferences,
-        )
-
-        // It's local sync no need to restore data. (just update remote data)
-        if (animeFilteredFavorites.isEmpty()) {
-            // update the sync timestamp
-            syncPreferences.lastSyncTimestamp.set(Date().time)
-            notifier.showSyncSuccess("Sync completed successfully")
-            return
-        }
-
-        val backupUri = writeSyncDataToCache(context, newSyncData)
-        logcat(LogPriority.DEBUG) { "Got Backup Uri: $backupUri" }
-        if (backupUri != null) {
-            BackupRestoreJob.start(
-                context.workManager,
-                backupUri,
-                sync = true,
-                options = RestoreOptions(
-                    appSettings = true,
-                    sourceSettings = true,
-                    libraryEntries = true,
-                    extensionStores = true,
-                ),
-            )
-
-            // update the sync timestamp
-            syncPreferences.lastSyncTimestamp.set(Date().time)
-        } else {
-            log(LogPriority.ERROR) { "Failed to write sync data to file" }
-        }
-    }
-
-    private fun writeSyncDataToCache(context: Context, backup: Backup): Uri? {
-        val cacheFile = File(context.cacheDir, "lalapo_sync_data.proto.gz")
-        return try {
-            cacheFile.outputStream().use { output ->
-                output.write(ProtoBuf.encodeToByteArray(Backup.serializer(), backup))
-                Uri.fromFile(cacheFile)
+        val services = buildList<SyncService> {
+            if (syncPreferences.googleDriveRefreshToken.get().isNotBlank()) {
+                add(GoogleDriveSyncService(context, json, syncPreferences))
             }
-        } catch (e: IOException) {
-            logcat(LogPriority.ERROR, throwable = e) { "Failed to write sync data to cache" }
-            null
+            if (syncPreferences.clientAPIKey.get().isNotBlank()) {
+                add(SyncYomiSyncService(context, json, syncPreferences, notifier))
+            }
         }
+        syncProviders(
+            services,
+            syncData,
+            apply = { remote ->
+                val (favorites, removed) = animeFilterFavorites(remote)
+                if (syncOptions.animelibEntries) animeUpdateNonFavorites(removed)
+                val options = RestoreOptions(
+                    libraryEntries = syncOptions.animelibEntries && favorites.isNotEmpty(),
+                    categories = syncOptions.animeCategories && remote.backupCategories.isNotEmpty(),
+                    appSettings = syncOptions.appSettings && remote.backupPreferences.isNotEmpty(),
+                    sourceSettings = syncOptions.sourceSettings && remote.backupSourcePreferences.isNotEmpty(),
+                    extensionStores = false,
+                    customButtons = false,
+                )
+                if (options.canRestore()) {
+                    backupRestorerFactory.create(backupNotifier, isSync = true)
+                        .restore(remote.copy(backupAnime = favorites), options)
+                }
+            },
+            complete = {
+                syncPreferences.lastSyncTimestamp.set(System.currentTimeMillis())
+                notifier.showSyncSuccess("Sync completed successfully")
+            },
+        )
     }
 
     /**
@@ -226,7 +177,7 @@ class SyncManager(
             return true
         }
 
-        if (localAnime.version != remoteAnime.version) {
+        if (localAnime.favorite != remoteAnime.favorite || localAnime.version != remoteAnime.version) {
             return true
         }
 
