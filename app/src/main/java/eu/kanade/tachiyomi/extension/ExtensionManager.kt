@@ -257,6 +257,8 @@ class ExtensionManager(
         installer.cancelInstall(extension.pkgName)
     }
 
+    fun canEnqueueInstall(downloadId: Long) = installer.canEnqueue(downloadId)
+
     /**
      * Sets to "installing" status of an extension installation.
      *

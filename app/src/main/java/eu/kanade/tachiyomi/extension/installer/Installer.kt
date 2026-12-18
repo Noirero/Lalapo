@@ -28,7 +28,7 @@ abstract class Installer(private val service: Service) {
 
     private val cancelReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val downloadId = intent.getLongExtra(EXTRA_DOWNLOAD_ID, -1).takeIf { it >= 0 } ?: return
+            val downloadId = intent.getLongExtra(EXTRA_DOWNLOAD_ID, -1).takeUnless { it == -1L } ?: return
             cancelQueue(downloadId)
         }
     }
@@ -47,6 +47,13 @@ abstract class Installer(private val service: Service) {
      * @param uri Uri of APK to install
      */
     fun addToQueue(downloadId: Long, uri: Uri) {
+        // Cancellation can precede service startup and miss the broadcast receiver.
+        if (!extensionManager.canEnqueueInstall(downloadId)) {
+            extensionManager.updateInstallStep(downloadId, InstallStep.Idle)
+            service.contentResolver.delete(uri, null, null)
+            if (getActiveEntry() == null && queue.isEmpty()) service.stopSelf()
+            return
+        }
         queue.add(Entry(downloadId, uri))
         checkQueue()
     }
@@ -117,7 +124,7 @@ abstract class Installer(private val service: Service) {
         LocalBroadcastManager.getInstance(service).unregisterReceiver(cancelReceiver)
         queue.forEach { extensionManager.updateInstallStep(it.downloadId, InstallStep.Error) }
         queue.clear()
-        waitingInstall.store(null)
+        waitingInstall.exchange(null)?.let { extensionManager.updateInstallStep(it.downloadId, InstallStep.Error) }
     }
 
     protected fun getActiveEntry(): Entry? = waitingInstall.load()
@@ -129,15 +136,17 @@ abstract class Installer(private val service: Service) {
      */
     private fun cancelQueue(downloadId: Long) {
         val waitingInstall = this.waitingInstall.load()
-        val toCancel = queue.find { it.downloadId == downloadId } ?: waitingInstall ?: return
+        val toCancel = cancellationTarget(downloadId, queue, waitingInstall) ?: return
         if (cancelEntry(toCancel)) {
-            queue.remove(toCancel)
+            extensionManager.updateInstallStep(downloadId, InstallStep.Idle)
             if (waitingInstall == toCancel) {
                 // Currently processing removed entry, continue queue
                 this.waitingInstall.store(null)
                 checkQueue()
+            } else if (queue.remove(toCancel)) {
+                service.contentResolver.delete(toCancel.uri, null, null)
+                if (getActiveEntry() == null && queue.isEmpty()) service.stopSelf()
             }
-            extensionManager.updateInstallStep(downloadId, InstallStep.Idle)
         }
     }
 
@@ -155,6 +164,10 @@ abstract class Installer(private val service: Service) {
     }
 
     companion object {
+        internal fun cancellationTarget(id: Long, queued: List<Entry>, active: Entry?): Entry? {
+            return queued.find { it.downloadId == id } ?: active?.takeIf { it.downloadId == id }
+        }
+
         private const val ACTION_CANCEL_QUEUE = "Installer.action.CANCEL_QUEUE"
         private const val EXTRA_DOWNLOAD_ID = "Installer.extra.DOWNLOAD_ID"
 
