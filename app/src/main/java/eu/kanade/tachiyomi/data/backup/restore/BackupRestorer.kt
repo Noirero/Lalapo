@@ -217,7 +217,7 @@ class BackupRestorer(
         parents.rootsFirst(animeRestorer.sortByNew(backupAnimes))
             .chunked(100)
             .forEach { chunk ->
-                val batchConflicts = try {
+                val batchConflicts: List<Pair<BackupAnime, List<Long>>>? = try {
                     database.transactionWithResult {
                         chunk.map { entry ->
                             ensureActive()
