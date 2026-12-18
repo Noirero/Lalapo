@@ -1,19 +1,21 @@
 package eu.kanade.tachiyomi.data.download.model
 
+import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okio.ByteString.Companion.encodeUtf8
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
 
 data class Download(
-    val source: AnimeHttpSource,
+    val source: AnimeSource,
     val anime: Anime,
     val episode: Episode,
     // AY -->
-    val changeDownloader: Boolean = false,
+    val target: Target = Target.Default,
     var video: Video? = null,
+    val qualityKey: String? = video?.downloadQualityKey(),
     // <-- AY
 ) {
 
@@ -48,4 +50,21 @@ data class Download(
         DOWNLOADED(3),
         ERROR(4),
     }
+
+    enum class Target {
+        Default,
+        Internal,
+        External,
+        ;
+
+        fun usesInternal(externalDefault: Boolean): Boolean = when (this) {
+            Default -> !externalDefault
+            Internal -> true
+            External -> false
+        }
+    }
 }
+
+// Stream URLs and headers can expire or contain credentials. Keep only a selector.
+internal fun Video.downloadQualityKey(hosterName: String? = null): String =
+    "${hosterName.orEmpty()}\u0000$videoTitle\u0000$resolution\u0000$bitrate".encodeUtf8().sha256().hex()

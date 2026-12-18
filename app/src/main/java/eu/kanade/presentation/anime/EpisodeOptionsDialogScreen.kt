@@ -61,6 +61,7 @@ import eu.kanade.presentation.components.TabbedDialogPaddings
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.data.download.model.downloadQualityKey
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.player.components.HosterState
 import eu.kanade.tachiyomi.ui.player.components.QualitySheetHosterContent
@@ -91,11 +92,12 @@ import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
+import eu.kanade.tachiyomi.data.download.model.Download.Target as DownloadTarget
 
 class EpisodeOptionsDialogScreen(
-    private val useExternalDownloader: Boolean,
     private val episodeTitle: String,
     private val episodeId: Long,
     private val animeId: Long,
@@ -113,18 +115,18 @@ class EpisodeOptionsDialogScreen(
         val hosterState by vm.hosterState.collectAsState()
         val hosterExpandedList by vm.hosterExpandedList.collectAsState()
         val selectedHosterVideoIndex by vm.selectedHosterVideoIndex.collectAsState()
-        val currentVideo by vm.currentVideo.collectAsState()
+        val selection by vm.videoSelection.collectAsState()
         val showAllQualities by vm.showAllQualities.collectAsState()
 
         EpisodeOptionsDialog(
-            useExternalDownloader = useExternalDownloader,
             episodeTitle = episodeTitle,
             episode = episode,
             anime = anime,
             showAllQualities = showAllQualities,
             resultList = hosterState,
             expandedList = hosterExpandedList,
-            currentVideo = currentVideo,
+            currentVideo = selection?.video,
+            qualityKey = selection?.qualityKey,
             selectedHosterVideoIndex = selectedHosterVideoIndex,
             onShowAllQualities = vm::onShowAllQualities,
             onClickHoster = vm::onClickHoster,
@@ -163,8 +165,11 @@ class EpisodeOptionsDialogViewModel(
     val hosterExpandedList = _hosterExpandedList.asStateFlow()
     private val _selectedHosterVideoIndex = MutableStateFlow(Pair(-1, -1))
     val selectedHosterVideoIndex = _selectedHosterVideoIndex.asStateFlow()
-    private val _currentVideo = MutableStateFlow<Video?>(null)
-    val currentVideo = _currentVideo.asStateFlow()
+    internal data class VideoSelection(val video: Video, val qualityKey: String)
+
+    private val mutableVideoSelection = MutableStateFlow<VideoSelection?>(null)
+    internal val videoSelection = mutableVideoSelection.asStateFlow()
+    private val qualityKeys = ConcurrentHashMap<Pair<Int, Int>, String>()
 
     private val _episode = MutableStateFlow<Episode?>(null)
     val episode = _episode.asStateFlow()
@@ -276,9 +281,11 @@ class EpisodeOptionsDialogViewModel(
 
     private suspend fun loadVideo(source: AnimeSource, video: Video, hosterIndex: Int, videoIndex: Int): Boolean {
         val selectedHosterState = (_hosterState.value!!.getOrThrow()[hosterIndex] as? HosterState.Ready) ?: return false
+        val index = hosterIndex to videoIndex
+        val qualityKey = qualityKeys[index] ?: video.downloadQualityKey(selectedHosterState.name)
 
         val oldSelectedIndex = _selectedHosterVideoIndex.value
-        _selectedHosterVideoIndex.update { _ -> Pair(hosterIndex, videoIndex) }
+        _selectedHosterVideoIndex.update { _ -> index }
 
         _hosterState.updateAt(
             hosterIndex,
@@ -292,7 +299,7 @@ class EpisodeOptionsDialogViewModel(
         }
 
         if (resolvedVideo == null || resolvedVideo.videoUrl.isEmpty()) {
-            if (currentVideo.value == null) {
+            if (videoSelection.value == null) {
                 _hosterState.updateAt(
                     hosterIndex,
                     selectedHosterState.getChangedAt(videoIndex, video, Video.State.ERROR),
@@ -321,11 +328,12 @@ class EpisodeOptionsDialogViewModel(
             }
         }
 
+        qualityKeys[index] = qualityKey
         _hosterState.updateAt(
             hosterIndex,
             selectedHosterState.getChangedAt(videoIndex, resolvedVideo, Video.State.READY),
         )
-        _currentVideo.update { _ -> resolvedVideo }
+        mutableVideoSelection.value = VideoSelection(resolvedVideo, qualityKey)
 
         return true
     }
@@ -407,7 +415,6 @@ class EpisodeOptionsDialogViewModel(
 
 @Composable
 fun EpisodeOptionsDialog(
-    useExternalDownloader: Boolean,
     episodeTitle: String,
     episode: Episode?,
     anime: Anime?,
@@ -415,6 +422,7 @@ fun EpisodeOptionsDialog(
     resultList: Result<List<HosterState>>? = null,
     expandedList: List<Boolean>,
     currentVideo: Video?,
+    qualityKey: String?,
     selectedHosterVideoIndex: Pair<Int, Int>,
     onShowAllQualities: (Boolean) -> Unit,
     onClickHoster: (Int) -> Unit,
@@ -463,13 +471,13 @@ fun EpisodeOptionsDialog(
             val hosterStateList = resultList.getOrNull()
             if (!hosterStateList.isNullOrEmpty()) {
                 VideoList(
-                    useExternalDownloader = useExternalDownloader,
                     episode = episode,
                     anime = anime,
                     showAllQualities = showAllQualities,
                     hosterStateList = hosterStateList,
                     expandedList = expandedList,
                     currentVideo = currentVideo,
+                    qualityKey = qualityKey,
                     selectedHosterVideoIndex = selectedHosterVideoIndex,
                     onShowAllQualities = onShowAllQualities,
                     onClickHoster = onClickHoster,
@@ -485,13 +493,13 @@ fun EpisodeOptionsDialog(
 
 @Composable
 private fun VideoList(
-    useExternalDownloader: Boolean,
     episode: Episode,
     anime: Anime,
     showAllQualities: Boolean,
     hosterStateList: List<HosterState>,
     expandedList: List<Boolean>,
     currentVideo: Video,
+    qualityKey: String?,
     selectedHosterVideoIndex: Pair<Int, Int>,
     onShowAllQualities: (Boolean) -> Unit,
     onClickHoster: (Int) -> Unit,
@@ -518,19 +526,19 @@ private fun VideoList(
                     showDropdownArrow = true,
                 )
 
-                val downloadEpisode: (Boolean) -> Unit = {
+                val downloadEpisode: (DownloadTarget) -> Unit = {
                     downloadManager.downloadEpisodes(
                         anime,
                         listOf(episode),
-                        true,
-                        it,
-                        currentVideo,
+                        video = currentVideo,
+                        target = it,
+                        qualityKey = qualityKey,
                     )
                 }
 
                 QualityOptions(
-                    onDownloadClicked = { downloadEpisode(useExternalDownloader) },
-                    onExtDownloadClicked = { downloadEpisode(!useExternalDownloader) },
+                    onDownloadClicked = { downloadEpisode(DownloadTarget.Internal) },
+                    onExtDownloadClicked = { downloadEpisode(DownloadTarget.External) },
                     onCopyClicked = {
                         clipboardManager.setText(AnnotatedString(currentVideo.videoUrl))
                         scope.launch {

@@ -95,7 +95,6 @@ class UpdatesViewModel(
     val lastUpdated by libraryPreferences.lastUpdatedTimestamp.asState(viewModelScope)
 
     // AY -->
-    val useExternalDownloader = downloadPreferences.useExternalDownloader.get()
     // <-- AY
 
     // First and last selected index in list

@@ -455,7 +455,6 @@ class AnimeScreen(
                 }
                 NavigatorAdaptiveSheet(
                     screen = EpisodeOptionsDialogScreen(
-                        useExternalDownloader = viewModel.useExternalDownloader,
                         episodeTitle = episodeTitle,
                         episodeId = dialog.episode.id,
                         animeId = dialog.anime.id,
