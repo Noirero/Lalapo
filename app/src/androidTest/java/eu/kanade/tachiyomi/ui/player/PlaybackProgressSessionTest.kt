@@ -30,6 +30,8 @@ class PlaybackProgressSessionTest {
         val application = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = Files.createTempDirectory(application.cacheDir.toPath(), "private-playback").toFile()
         val context = object : ContextWrapper(application) {
+            // The SQLDelight file provider resolves the database from the application context.
+            override fun getApplicationContext(): Context = this
             override fun getDatabasePath(name: String) = File(directory, name)
         }
         val preferences = context.getSharedPreferences(directory.name, Context.MODE_PRIVATE)
@@ -49,6 +51,7 @@ class PlaybackProgressSessionTest {
                 db.anime_syncQueries.insert(
                     animes.first().id, 1, 3, 4, "Tracked", 0.0, 12, 1, 0.0, "", 0, 0, false,
                 )
+                assertTrue(File(directory, "tachiyomi.animedb").isFile)
 
                 animes.map { anime ->
                     val id = db.episodesQueries.insertReturningId(
