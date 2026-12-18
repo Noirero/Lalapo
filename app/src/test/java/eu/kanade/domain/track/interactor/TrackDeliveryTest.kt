@@ -4,7 +4,7 @@ import android.content.Context
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.service.DelayedTrackingUpdateJob
 import eu.kanade.domain.track.store.DelayedTrackingStore
-import eu.kanade.tachiyomi.data.track.Tracker
+import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.util.system.isOnline
 import io.mockk.coEvery
@@ -35,7 +35,7 @@ class TrackDeliveryTest {
         val queue = mockk<DelayedTrackingStore>(relaxed = true)
         val action = TrackEpisode(tracks, trackers, mockk(relaxed = true), queue)
         for (item in listOf(first, second, third)) {
-            val service = mockk<Tracker>()
+            val service = mockk<BaseTracker>()
             every { trackers.get(item.trackerId) } returns service
             every { service.isLoggedIn } returns true
             coEvery { service.refresh(any()) } returns item.copy(
