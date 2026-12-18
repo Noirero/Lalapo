@@ -114,8 +114,6 @@ class SyncManager(
         }
 
         val syncOptions = syncPreferences.getSyncSettings()
-        val databaseAnime = getAllAnimeThatNeedsSync()
-
         val backupOptions = BackupOptions(
             libraryEntries = syncOptions.animelibEntries,
             categories = syncOptions.animeCategories,
@@ -132,12 +130,20 @@ class SyncManager(
 
         log(LogPriority.DEBUG) { "Begin create backup" }
         val backupCreator = backupCreatorFactory.create(isAutoBackup = false)
-        val backupAnime = backupCreator.backupAnimes(databaseAnime, backupOptions).map {
-            it.copy(categoryMembershipComplete = syncOptions.animeCategories)
+        val (backupAnime, backupCategories) = database.transactionWithResult {
+            val categories = backupCreator.backupCategories(backupOptions)
+            val categoryCounts = categories.groupingBy { it.order }.eachCount()
+            val anime = backupCreator.backupAnimes(getAllAnimeThatNeedsSync(), backupOptions).map { entry ->
+                check(entry.categories.all { categoryCounts[it] == 1 }) {
+                    "Local sync snapshot has missing or ambiguous category membership"
+                }
+                entry.copy(categoryMembershipComplete = syncOptions.animeCategories)
+            }
+            anime to categories
         }
         val backup = Backup(
             backupAnime = backupAnime,
-            backupCategories = backupCreator.backupCategories(backupOptions),
+            backupCategories = backupCategories,
             backupSources = backupCreator.backupSources(backupAnime),
             backupPreferences = backupCreator.backupAppPreferences(backupOptions)
                 .filterNot { it.key in SyncPreferences.selectorKeys },

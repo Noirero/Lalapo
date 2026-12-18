@@ -214,11 +214,15 @@ class CategoryPickerBatchIntegrationTest {
             fetchInterval,
         )
 
-        val legacy = BackupAnime(1, url, title = url)
+        val version = animeRepository.getAnimeById(animeId).version
+        val legacy = BackupAnime(1, url, title = url, version = version)
         val cleared = legacy.copy(categoryMembershipComplete = true)
         restorer.restore(legacy, emptyList(), null, SeasonParents(listOf(legacy)), applyEmptyCategories = true)
         assertEquals(setOf(categoryId), memberships(animeId))
         restorer.restore(cleared, emptyList(), null, SeasonParents(listOf(cleared)), applyEmptyCategories = false)
+        assertEquals(setOf(categoryId), memberships(animeId))
+        val stale = cleared.copy(version = version - 1)
+        restorer.restore(stale, emptyList(), null, SeasonParents(listOf(stale)), applyEmptyCategories = true)
         assertEquals(setOf(categoryId), memberships(animeId))
         repeat(2) {
             restorer.restore(cleared, emptyList(), null, SeasonParents(listOf(cleared)), applyEmptyCategories = true)

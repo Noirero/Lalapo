@@ -83,13 +83,14 @@ class AnimeRestorer(
             } else {
                 restoreExistingAnime(anime, dbAnime)
             }
+            val applyMembership = !applyEmptyCategories || dbAnime == null || backupAnime.version >= dbAnime.version
 
             restoreAnimeDetails(
                 anime = restoredAnime,
                 episodes = backupAnime.episodes,
-                categories = backupAnime.categories,
+                categories = backupAnime.categories.takeIf { applyMembership }.orEmpty(),
                 backupCategories = backupCategories,
-                clearCategories = applyEmptyCategories && backupAnime.categoryMembershipComplete,
+                clearCategories = applyMembership && applyEmptyCategories && backupAnime.categoryMembershipComplete,
                 history = backupAnime.history,
                 tracks = backupAnime.tracking,
                 excludedScanlators = backupAnime.excludedScanlators,
