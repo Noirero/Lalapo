@@ -120,7 +120,11 @@ abstract class BaseTracker(
 
     override suspend fun setRemoteScore(track: Track, scoreString: String) {
         track.score = indexToScore(getScoreList().indexOf(scoreString))
-        updateRemote(track)
+        updateRemote(track) { updateScore(track) }
+    }
+
+    protected open suspend fun updateScore(track: Track) {
+        update(track)
     }
 
     override suspend fun setRemoteStartDate(track: Track, epochMillis: Long) {
@@ -138,9 +142,9 @@ abstract class BaseTracker(
         updateRemote(track)
     }
 
-    private suspend fun updateRemote(track: Track): Unit = withIOContext {
+    private suspend fun updateRemote(track: Track, send: suspend () -> Unit = { update(track) }): Unit = withIOContext {
         try {
-            update(track)
+            send()
             track.toDomainTrack(idRequired = false)?.let {
                 insertTrack.await(it)
             }

@@ -44,6 +44,10 @@ class Simkl(id: Long) : BaseTracker(id, "Simkl"), Tracker {
         return api.addLibAnime(track)
     }
 
+    override suspend fun updateScore(track: Track) {
+        api.updateRating(track)
+    }
+
     override suspend fun update(track: Track, didWatchEpisode: Boolean): Track {
         if (track.status != COMPLETED) {
             if (didWatchEpisode) {
