@@ -40,12 +40,13 @@ suspend fun Anime.editCover(
     coverCache: CoverCache,
 ) {
     if (isLocal()) {
-        coverManager.update(toSAnime(), stream)
-        updateAnime.awaitUpdateCoverLastModified(id)
+        checkNotNull(coverManager.update(toSAnime(), stream))
     } else if (favorite) {
         coverCache.setCustomCoverToCache(this, stream)
-        updateAnime.awaitUpdateCoverLastModified(id)
+    } else {
+        return
     }
+    check(updateAnime.awaitUpdateCoverLastModified(id))
 }
 
 // AY -->
@@ -56,12 +57,13 @@ suspend fun Anime.editBackground(
     backgroundCache: BackgroundCache,
 ) {
     if (isLocal()) {
-        backgroundManager.update(toSAnime(), stream)
-        updateAnime.awaitUpdateBackgroundLastModified(id)
+        checkNotNull(backgroundManager.update(toSAnime(), stream))
     } else if (favorite) {
         backgroundCache.setCustomBackgroundToCache(this, stream)
-        updateAnime.awaitUpdateBackgroundLastModified(id)
+    } else {
+        return
     }
+    check(updateAnime.awaitUpdateBackgroundLastModified(id))
 }
 
 fun SEpisode.editThumbnail(
