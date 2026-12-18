@@ -8,7 +8,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.asDrawable
 import coil3.imageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.size.Size
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
@@ -20,6 +22,7 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.domain.anime.interactor.UpdateAnime
 import eu.kanade.tachiyomi.data.cache.BackgroundCache
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.data.coil.useBackground
 import eu.kanade.tachiyomi.data.saver.Image
 import eu.kanade.tachiyomi.data.saver.ImageSaver
 import eu.kanade.tachiyomi.data.saver.Location
@@ -27,6 +30,7 @@ import eu.kanade.tachiyomi.util.editBackground
 import eu.kanade.tachiyomi.util.editCover
 import eu.kanade.tachiyomi.util.system.getBitmapOrNull
 import eu.kanade.tachiyomi.util.system.toShareIntent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -84,26 +88,27 @@ class AnimeImageViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), null)
 
     fun saveImage(context: Context) {
-        // AY -->
-        val savedStringResource = if (isCover) {
+        val cover = isCover
+        val savedStringResource = if (cover) {
             MR.strings.cover_saved
         } else {
             AYMR.strings.background_saved
         }
-        val errorSavingStringResource = if (isCover) {
+        val errorSavingStringResource = if (cover) {
             MR.strings.error_saving_cover
         } else {
             AYMR.strings.error_saving_background
         }
-        // <-- AY
         viewModelScope.launch {
             try {
-                saveImageInternal(context, temp = false)
+                saveImageInternal(context, cover, temp = false)
                 snackbarHostState.showSnackbar(
                     context.stringResource(savedStringResource),
                     withDismissAction = true,
                 )
-            } catch (e: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)
                 snackbarHostState.showSnackbar(
                     context.stringResource(errorSavingStringResource),
@@ -114,20 +119,21 @@ class AnimeImageViewModel(
     }
 
     fun shareImage(context: Context) {
-        // AY -->
-        val errorSharingStringResource = if (isCover) {
+        val cover = isCover
+        val errorSharingStringResource = if (cover) {
             MR.strings.error_sharing_cover
         } else {
             AYMR.strings.error_sharing_background
         }
-        // <-- AY
         viewModelScope.launch {
             try {
-                val uri = saveImageInternal(context, temp = true) ?: return@launch
+                val uri = saveImageInternal(context, cover, temp = true)
                 withUIContext {
                     context.startActivity(uri.toShareIntent(context))
                 }
-            } catch (e: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e)
                 snackbarHostState.showSnackbar(
                     context.stringResource(errorSharingStringResource),
@@ -143,24 +149,25 @@ class AnimeImageViewModel(
      * @param context The context for building and executing the ImageRequest
      * @return the uri to saved file
      */
-    private suspend fun saveImageInternal(context: Context, temp: Boolean): Uri? {
-        val anime = state.value ?: return null
+    private suspend fun saveImageInternal(context: Context, cover: Boolean, temp: Boolean): Uri {
+        val anime = checkNotNull(state.value)
         val req = ImageRequest.Builder(context)
             .data(anime)
+            .useBackground(!cover)
+            .memoryCachePolicy(CachePolicy.DISABLED)
             .size(Size.ORIGINAL)
             .build()
 
         return withIOContext {
-            val result = context.imageLoader.execute(req).image?.asDrawable(context.resources)
+            val result = context.imageLoader.execute(req)
+            check(result is SuccessResult) { "Could not load artwork" }
 
             // TODO: Handle animated image
-            val bitmap = result?.getBitmapOrNull() ?: return@withIOContext null
+            val bitmap = checkNotNull(result.image.asDrawable(context.resources).getBitmapOrNull())
             imageSaver.save(
                 Image.Cover(
                     bitmap = bitmap,
-                    // AY -->
-                    name = if (isCover) "${anime.title}-cover" else "${anime.title}-background",
-                    // <-- AY
+                    name = if (cover) "${anime.title}-cover" else "${anime.title}-background",
                     location = if (temp) Location.Cache else Location.Pictures.create(),
                 ),
             )
