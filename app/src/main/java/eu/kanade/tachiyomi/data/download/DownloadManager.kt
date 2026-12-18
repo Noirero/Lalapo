@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.data.download.model.downloadQualityKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.drop
@@ -163,11 +164,12 @@ class DownloadManager(
         } else {
             Download.Target.External
         },
+        qualityKey: String? = video?.downloadQualityKey(),
         // <-- AY
     ) {
         // AY -->
         val filteredEpisodes = getEpisodesToDownload(episodes)
-        downloader.queueEpisodes(anime, filteredEpisodes, autoStart, target, video)
+        downloader.queueEpisodes(anime, filteredEpisodes, autoStart, target, video, qualityKey)
         // <-- AY
     }
 

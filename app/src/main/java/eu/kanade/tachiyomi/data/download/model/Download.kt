@@ -66,5 +66,5 @@ data class Download(
 }
 
 // Stream URLs and headers can expire or contain credentials. Keep only a selector.
-internal fun Video.downloadQualityKey(): String =
-    "$videoTitle\u0000$resolution\u0000$bitrate".encodeUtf8().sha256().hex()
+internal fun Video.downloadQualityKey(hosterName: String? = null): String =
+    "${hosterName.orEmpty()}\u0000$videoTitle\u0000$resolution\u0000$bitrate".encodeUtf8().sha256().hex()

@@ -323,6 +323,7 @@ class Downloader(
         // AY -->
         target: Download.Target = Download.Target.Default,
         video: Video? = null,
+        qualityKey: String? = video?.downloadQualityKey(),
         // <-- AY
     ) {
         if (episodes.isEmpty()) return
@@ -339,7 +340,7 @@ class Downloader(
             // Filter out those already enqueued.
             .filter { episode -> queueState.value.none { it.episode.id == episode.id } }
             // Create a download for each one.
-            .map { Download(source, anime, it, target, video) }
+            .map { Download(source, anime, it, target, video, qualityKey) }
             .toList()
 
         if (episodesToQueue.isNotEmpty()) {
@@ -421,10 +422,13 @@ class Downloader(
                         hosterLoader.value.getBestVideo(source, hosters)
                             ?: error(context.stringResource(AYMR.strings.video_list_empty_error))
                     } else {
-                        val selected = hosters.flatMap {
-                            val state = episodeLoader.value.loadHosterVideos(source, it) as? HosterState.Ready
-                            state?.videoList.orEmpty()
-                        }.singleOrNull { it.downloadQualityKey() == qualityKey }
+                        val selected = hosters.flatMap { hoster ->
+                            val state = episodeLoader.value.loadHosterVideos(source, hoster, force = true)
+                            (state as? HosterState.Ready)?.videoList.orEmpty().filter { candidate ->
+                                candidate.downloadQualityKey(hoster.hosterName) == qualityKey ||
+                                    candidate.downloadQualityKey() == qualityKey
+                            }
+                        }.singleOrNull()
                         selected?.let { hosterLoader.value.getResolvedVideo(source, it) }
                             ?.takeIf { it.videoUrl.isNotBlank() }
                             ?: error(context.stringResource(AMMR.strings.download_quality_unavailable))

@@ -2,15 +2,19 @@ package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
 import android.content.SharedPreferences
+import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.data.download.model.downloadQualityKey
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import okhttp3.headersOf
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.anime.interactor.GetAnime
@@ -20,6 +24,21 @@ import tachiyomi.domain.episode.model.Episode
 import tachiyomi.domain.source.service.SourceManager
 
 class DownloadStoreTest {
+    @Test
+    fun `quality selector survives stream rotation and distinguishes hosters`() {
+        val video = Video(videoUrl = "https://example.test/first", videoTitle = "1080p", resolution = 1080)
+        val refreshed = video.copy(
+            videoUrl = "https://example.test/second",
+            headers = headersOf("Referer", "https://example.test/referrer"),
+        )
+        assertEquals(video.downloadQualityKey("Host A"), refreshed.downloadQualityKey("Host A"))
+        assertNotEquals(video.downloadQualityKey("Host A"), video.downloadQualityKey("Host B"))
+        assertNotEquals(
+            video.downloadQualityKey("Host A"),
+            video.copy(videoTitle = "720p", resolution = 720).downloadQualityKey("Host A"),
+        )
+    }
+
     @Test
     fun `restore retains rows for an unavailable extension and keeps one-off downloader choices`() = runTest {
         val context = mockk<Context>()
