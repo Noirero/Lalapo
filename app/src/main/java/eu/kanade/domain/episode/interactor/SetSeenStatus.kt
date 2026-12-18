@@ -54,7 +54,7 @@ class SetSeenStatus(
                 .forEach { (animeId, episodes) ->
                     deleteDownload.awaitAll(
                         anime = animeRepository.getAnimeById(animeId),
-                        episodes = episodes.toTypedArray(),
+                        episodes = episodes.map { it.copy(seen = true) }.toTypedArray(),
                     )
                 }
         }

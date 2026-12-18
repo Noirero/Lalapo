@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
 import dev.zacsweers.metro.Inject
+import eu.kanade.domain.episode.interactor.SetSeenStatus
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.connection.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connection.syncmiru.SyncDataJob
@@ -27,12 +28,8 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.anime.interactor.GetAnime
 import tachiyomi.domain.anime.model.Anime
-import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.episode.interactor.GetEpisode
-import tachiyomi.domain.episode.interactor.UpdateEpisode
 import tachiyomi.domain.episode.model.Episode
-import tachiyomi.domain.episode.model.toEpisodeUpdate
-import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.aniyomi.AYMR
 import eu.kanade.tachiyomi.BuildConfig.APPLICATION_ID as ID
 
@@ -47,13 +44,9 @@ class NotificationReceiver : BroadcastReceiver() {
 
     @Inject private lateinit var getEpisode: GetEpisode
 
-    @Inject private lateinit var updateEpisode: UpdateEpisode
+    @Inject private lateinit var setSeenStatus: SetSeenStatus
 
     @Inject private lateinit var downloadManager: DownloadManager
-
-    @Inject private lateinit var downloadPreferences: DownloadPreferences
-
-    @Inject private lateinit var sourceManager: SourceManager
 
     override fun onReceive(context: Context, intent: Intent) {
         context.appGraph.inject(this)
@@ -207,20 +200,7 @@ class NotificationReceiver : BroadcastReceiver() {
     private fun markAsSeen(episodeUrls: Array<String>, animeId: Long) {
         launchIO {
             val toUpdate = episodeUrls.mapNotNull { getEpisode.await(it, animeId) }
-                .map {
-                    val episode = it.copy(seen = true)
-                    if (downloadPreferences.removeAfterMarkedAsSeen.get()) {
-                        val anime = getAnime.await(animeId)
-                        if (anime != null) {
-                            val source = sourceManager.get(anime.source)
-                            if (source != null) {
-                                downloadManager.deleteEpisodes(listOf(it), anime, source)
-                            }
-                        }
-                    }
-                    episode.toEpisodeUpdate()
-                }
-            updateEpisode.awaitAll(toUpdate)
+            setSeenStatus.await(true, *toUpdate.toTypedArray())
         }
     }
 
