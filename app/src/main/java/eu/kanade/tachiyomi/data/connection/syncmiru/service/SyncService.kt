@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.connection.syncmiru.service
 
 import android.content.Context
 import eu.kanade.domain.connection.SyncPreferences
+import eu.kanade.domain.connection.models.SyncSettings
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupAnime
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
@@ -12,6 +13,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.restore.SeasonParents
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import logcat.logcat
@@ -20,6 +22,7 @@ import logcat.logcat
 data class SyncData(
     val deviceId: String = "",
     val backup: Backup? = null,
+    @Transient val options: SyncSettings = SyncSettings(),
 )
 
 abstract class SyncService(
@@ -49,6 +52,7 @@ abstract class SyncService(
             localSyncData.backup?.backupCategories ?: emptyList(),
             remoteSyncData.backup?.backupCategories ?: emptyList(),
             mergedAnimeCategoriesList,
+            localSyncData.options.animeHistory,
         )
 
         val mergedAnimeSourcesList =
@@ -82,6 +86,7 @@ abstract class SyncService(
         localCategories: List<BackupCategory>,
         remoteCategories: List<BackupCategory>,
         mergedCategories: List<BackupCategory>,
+        syncHistory: Boolean,
     ): List<BackupAnime> {
         val logTag = "MergeAnimeLists"
 
@@ -136,7 +141,10 @@ abstract class SyncService(
                             logTag,
                         ) { "Keeping local version of ${local.title} with merged episodes." }
                         updateCategories(
-                            local.copy(episodes = mergeEpisodes(local.episodes, remote.episodes)),
+                            local.copy(
+                                episodes = mergeEpisodes(local.episodes, remote.episodes),
+                                history = if (syncHistory) local.history else remote.history,
+                            ),
                             localCategoriesMapByOrder,
                         )
                     } else {

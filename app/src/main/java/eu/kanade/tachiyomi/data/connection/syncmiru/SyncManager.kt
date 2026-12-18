@@ -44,7 +44,19 @@ internal suspend fun syncProviders(
     }
     for (result in results) {
         currentCoroutineContext().ensureActive()
-        if (result !== local.backup) apply(result)
+        if (result !== local.backup) {
+            // Preserve excluded remote data in the upload, but keep it out of this restore.
+            apply(
+                result.copy(
+                    backupAnime = if (local.options.animeHistory) {
+                        result.backupAnime
+                    } else {
+                        result.backupAnime.map { it.copy(history = emptyList()) }
+                    },
+                    backupPreferences = result.backupPreferences.filterNot { it.key in SyncPreferences.selectorKeys },
+                ),
+            )
+        }
     }
     currentCoroutineContext().ensureActive()
     complete()
@@ -111,7 +123,8 @@ class SyncManager(
             backupAnime = backupAnime,
             backupCategories = backupCreator.backupCategories(backupOptions),
             backupSources = backupCreator.backupSources(backupAnime),
-            backupPreferences = backupCreator.backupAppPreferences(backupOptions),
+            backupPreferences = backupCreator.backupAppPreferences(backupOptions)
+                .filterNot { it.key in SyncPreferences.selectorKeys },
             backupSourcePreferences = backupCreator.backupSourcePreferences(backupOptions),
         )
         log(LogPriority.DEBUG) { "End create backup" }
@@ -120,6 +133,7 @@ class SyncManager(
         val syncData = SyncData(
             deviceId = syncPreferences.uniqueDeviceID(),
             backup = backup,
+            options = syncOptions,
         )
 
         val services = buildList<SyncService> {

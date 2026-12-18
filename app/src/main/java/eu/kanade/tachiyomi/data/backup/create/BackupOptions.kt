@@ -91,6 +91,7 @@ data class BackupOptions(
             Entry(
                 label = AMMR.strings.am_non_library_settings,
                 getter = BackupOptions::seenEntries,
+                supportsSync = false,
                 setter = { options, enabled -> options.copy(seenEntries = enabled) },
                 enabled = { it.libraryEntries },
             ),
@@ -113,12 +114,14 @@ data class BackupOptions(
             Entry(
                 label = MR.strings.extensionStores,
                 getter = BackupOptions::extensionStores,
+                supportsSync = false,
                 setter = { options, enabled -> options.copy(extensionStores = enabled) },
             ),
             // AY -->
             Entry(
                 label = AYMR.strings.custom_button_settings,
                 getter = BackupOptions::customButton,
+                supportsSync = false,
                 setter = { options, enabled -> options.copy(customButton = enabled) },
             ),
             // <-- AY
@@ -173,5 +176,6 @@ data class BackupOptions(
         val getter: (BackupOptions) -> Boolean,
         val setter: (BackupOptions, Boolean) -> BackupOptions,
         val enabled: (BackupOptions) -> Boolean = { true },
+        val supportsSync: Boolean = true,
     )
 }
