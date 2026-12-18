@@ -32,8 +32,6 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.library.service.LibraryPreferences
-import tachiyomi.domain.track.interactor.GetTracks
-import tachiyomi.domain.track.interactor.InsertTrack
 
 @RunWith(AndroidJUnit4::class)
 class CategoryPickerBatchIntegrationTest {
@@ -208,8 +206,7 @@ class CategoryPickerBatchIntegrationTest {
             GetAnimeByUrlAndSourceId(animeRepository),
             episodes,
             UpdateAnime(animeRepository, fetchInterval),
-            GetTracks(tracks),
-            InsertTrack(tracks),
+            tracks,
             SetCustomAnimeInfo(CustomAnimeRepositoryImpl(context)),
             fetchInterval,
         )

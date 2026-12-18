@@ -72,6 +72,7 @@ class BackupRestorer(
     private var restoreAmount = 0
     private val restoreProgress = AtomicInt(0)
     private val errors = CopyOnWriteArrayList<Pair<Date, String>>()
+    private var trackerConflictCount = 0
 
     /**
      * Mapping of source ID to source name from backup data
@@ -100,7 +101,14 @@ class BackupRestorer(
         val logFile = writeErrorLog()
 
         if (isSync) {
-            check(errors.isEmpty()) { "Sync only partially applied: ${errors.size} restore errors" }
+            check(errors.isEmpty()) {
+                val details = if (trackerConflictCount > 0) {
+                    "; skipped conflicting tracker links for $trackerConflictCount entries"
+                } else {
+                    ""
+                }
+                "Sync only partially applied: ${errors.size} restore errors$details"
+            }
             return
         }
 
@@ -209,40 +217,41 @@ class BackupRestorer(
         parents.rootsFirst(animeRestorer.sortByNew(backupAnimes))
             .chunked(100)
             .forEach { chunk ->
-                val restoredAsBatch = try {
-                    database.transaction {
-                        chunk.forEach {
+                val batchConflicts: List<Pair<BackupAnime, List<Long>>>? = try {
+                    database.transactionWithResult {
+                        chunk.map { entry ->
                             ensureActive()
-                            animeRestorer.restore(
-                                it,
+                            entry to animeRestorer.restore(
+                                entry,
                                 backupCategories,
-                                it.getCustomAnimeInfo(),
+                                entry.getCustomAnimeInfo(),
                                 parents,
                                 applyEmptyCategories,
                             )
                         }
                     }
-                    true
                 } catch (e: Exception) {
                     ensureActive()
                     logcat(LogPriority.WARN, e) { "Batch restore failed, retrying entry by entry" }
-                    false
+                    null
                 }
 
-                if (restoredAsBatch) {
+                if (batchConflicts != null) {
+                    batchConflicts.forEach { (entry, conflicts) -> recordTrackerConflicts(entry, conflicts) }
                     restoreProgress.addAndFetch(chunk.size)
                 } else {
                     chunk.forEach {
                         ensureActive()
 
                         try {
-                            animeRestorer.restore(
+                            val conflicts = animeRestorer.restore(
                                 it,
                                 backupCategories,
                                 it.getCustomAnimeInfo(),
                                 parents,
                                 applyEmptyCategories,
                             )
+                            recordTrackerConflicts(it, conflicts)
                         } catch (e: Exception) {
                             ensureActive()
                             val sourceName = sourceMapping[it.source] ?: it.source.toString()
@@ -255,6 +264,12 @@ class BackupRestorer(
 
                 notifier.showRestoreProgress(chunk.last().title, restoreProgress.load(), restoreAmount, isSync)
             }
+    }
+
+    private fun recordTrackerConflicts(anime: BackupAnime, trackerIds: List<Long>) {
+        if (trackerIds.isEmpty()) return
+        trackerConflictCount++
+        errors.add(Date() to "${anime.title}: skipped conflicting links for trackers ${trackerIds.joinToString()}")
     }
 
     private fun CoroutineScope.restoreAppPreferences(
