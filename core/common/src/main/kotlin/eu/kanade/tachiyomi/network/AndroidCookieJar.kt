@@ -51,4 +51,33 @@ class AndroidCookieJar : CookieJar {
     fun removeAll() {
         manager.removeAllCookies {}
     }
+
+    /** Clear only cookies visible to this page, without guessing a parent domain. */
+    fun clearPage(url: HttpUrl): Boolean {
+        val address = url.toString()
+        val names = manager.getCookie(address).orEmpty().split(';')
+            .map { it.substringBefore('=').trim() }
+            .filter { it.isNotEmpty() && it.all { char -> char.code in 33..126 } }
+            .distinct()
+        if (names.isEmpty()) return manager.getCookie(address).isNullOrBlank()
+
+        // CookieManager omits Path. RFC 6265 §5.1.4 allows both /show and /show/ on /show/1.
+        val path = url.encodedPath
+        val paths = linkedSetOf("/")
+        for (i in path.indices) {
+            if (path[i] == ';' || i >= 4096 || paths.size * names.size >= 1024) break
+            if (i > 0 && path[i] == '/') {
+                paths.add(path.substring(0, i))
+                paths.add(path.substring(0, i + 1))
+            }
+        }
+        if (';' !in path && path.length <= 4096) paths.add(path)
+        val secure = if (url.isHttps) "; Secure" else ""
+        for (candidate in paths) {
+            for (name in names) {
+                manager.setCookie(address, "$name=; Max-Age=0; Path=$candidate$secure")
+            }
+        }
+        return manager.getCookie(address).isNullOrBlank()
+    }
 }
