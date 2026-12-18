@@ -23,8 +23,8 @@ import tachiyomi.domain.anime.interactor.SetCustomAnimeInfo
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.anime.model.CustomAnimeInfo
 import tachiyomi.domain.category.interactor.GetCategories
-import tachiyomi.domain.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.episode.model.Episode
+import tachiyomi.domain.episode.repository.EpisodeRepository
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.InsertTrack
 import tachiyomi.domain.track.model.Track
@@ -37,7 +37,7 @@ class AnimeRestorer(
     private val database: Database,
     private val getCategories: GetCategories,
     private val getAnimeByUrlAndSourceId: GetAnimeByUrlAndSourceId,
-    private val getEpisodesByAnimeId: GetEpisodesByAnimeId,
+    private val episodeRepository: EpisodeRepository,
     private val updateAnime: UpdateAnime,
     private val getTracks: GetTracks,
     private val insertTrack: InsertTrack,
@@ -182,8 +182,8 @@ class AnimeRestorer(
     }
 
     private suspend fun restoreEpisodes(anime: Anime, backupEpisodes: List<BackupEpisode>) {
-        val dbEpisodesByUrl = getEpisodesByAnimeId.await(anime.id)
-            .associateBy { it.url }
+        if (backupEpisodes.isEmpty()) return
+        val dbEpisodesByUrl = episodeRepository.getEpisodeByAnimeId(anime.id).associateBy { it.url }
 
         val (existingEpisodes, newEpisodes) = backupEpisodes
             .mapNotNull {
