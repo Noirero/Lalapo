@@ -73,19 +73,11 @@ class BackupCreator(
     suspend fun backup(uri: Uri, options: BackupOptions): String {
         var file: UniFile? = null
         try {
+            val directory = if (isAutoBackup) UniFile.fromUri(context, uri) else null
             file = if (isAutoBackup) {
-                // Get dir of file and create
-                val dir = UniFile.fromUri(context, uri)
-
-                // Delete older backups
-                dir?.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
-                    .orEmpty()
-                    .sortedByDescending { it.name }
-                    .drop(MAX_AUTO_BACKUPS - 1)
-                    .forEach { it.delete() }
-
-                // Create new file to place backup
-                dir?.createFile(getFilename())
+                // UniFile.createFile can return an existing file for a second run in the same minute.
+                val name = getFilename()
+                if (directory?.findFile(name) == null) directory?.createFile(name) else null
             } else {
                 UniFile.fromUri(context, uri)
             }
@@ -130,9 +122,16 @@ class BackupCreator(
 
             // Make sure it's a valid backup file
             backupFileValidator.validate(fileUri)
+            file = null // A later housekeeping failure must not delete the validated replacement.
 
-            if (isAutoBackup) {
+            if (directory != null) {
                 backupPreferences.lastAutoBackupTimestamp.set(Clock.System.now().toEpochMilliseconds())
+                directory.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
+                    .orEmpty()
+                    .filter { it.uri != fileUri && it.isFile }
+                    .sortedByDescending { it.name }
+                    .drop(MAX_AUTO_BACKUPS - 1)
+                    .forEach { it.delete() }
             }
 
             return fileUri.toString()
@@ -203,7 +202,8 @@ class BackupCreator(
 
     companion object {
         private const val MAX_AUTO_BACKUPS: Int = 4
-        private val FILENAME_REGEX = """${BuildConfig.APPLICATION_ID}_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}.tachibk""".toRegex()
+        private val FILENAME_REGEX =
+            """${Regex.escape(BuildConfig.APPLICATION_ID)}_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.tachibk""".toRegex()
 
         fun getFilename(): String {
             val date = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.ENGLISH).format(Date())
