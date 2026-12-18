@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupAnime
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
 import eu.kanade.tachiyomi.data.connection.syncmiru.syncProviders
 import io.mockk.every
@@ -20,6 +21,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import tachiyomi.core.common.preference.Preference
 
 class SyncYomiTest {
     private val local = SyncData(backup = Backup(backupAnime = listOf(BackupAnime(1, "/local"))))
@@ -44,6 +46,47 @@ class SyncYomiTest {
                 .build()
         }.build()
         return SyncYomiSyncService(mockk(), Json, prefs, mockk(relaxed = true), client)
+    }
+
+    @Test
+    fun `setting opt-outs only filter local apply and need no library changes`() = runTest {
+        val regular = BackupPreference("sort", BooleanPreferenceValue(true))
+        val private = BackupPreference(Preference.privateKey("account"), BooleanPreferenceValue(true))
+        val existing = Backup(
+            backupAnime = emptyList(),
+            backupPreferences = listOf(regular, private),
+            backupSourcePreferences = listOf(BackupSourcePreferences("source", listOf(regular, private))),
+        )
+        for (app in listOf(false, true)) {
+            for (source in listOf(false, true)) {
+                for (includePrivate in listOf(false, true)) {
+                    val input = SyncData(
+                        backup = Backup(backupAnime = emptyList()),
+                        options = local.options.copy(
+                            appSettings = app,
+                            sourceSettings = source,
+                            privateSettings = includePrivate,
+                        ),
+                    )
+                    val applied = mutableListOf<Backup>()
+                    val provider = service(200, 200, ProtoBuf.encodeToByteArray(Backup.serializer(), existing))
+                    syncProviders(listOf(provider), input, { applied += it }, {})
+                    val buffer = okio.Buffer()
+                    checkNotNull(calls.last().body).writeTo(buffer)
+                    val sent = ProtoBuf.decodeFromByteArray(Backup.serializer(), buffer.readByteArray())
+                    assertEquals(existing.backupPreferences, sent.backupPreferences)
+                    assertEquals(existing.backupSourcePreferences, sent.backupSourcePreferences)
+                    val allowed = if (includePrivate) listOf(regular, private) else listOf(regular)
+                    assertEquals(if (app) allowed else emptyList(), applied.single().backupPreferences)
+                    assertEquals(
+                        if (source) allowed else emptyList(),
+                        applied.single().backupSourcePreferences.flatMap {
+                            it.prefs
+                        },
+                    )
+                }
+            }
+        }
     }
 
     private suspend fun sync(get: Int, put: Int, bytes: ByteArray): Backup {
