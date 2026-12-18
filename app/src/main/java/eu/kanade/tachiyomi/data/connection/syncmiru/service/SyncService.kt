@@ -64,7 +64,7 @@ abstract class SyncService(
             backupAnime = mergedAnimeList,
             backupCategories = mergedAnimeCategoriesList,
             backupSources = mergedAnimeSourcesList,
-            backupPreferences = mergedPreferencesList,
+            backupPreferences = mergedPreferencesList.filterNot { it.key in SyncPreferences.deviceLocalKeys },
             backupSourcePreferences = mergedSourcePreferencesList,
         )
 
