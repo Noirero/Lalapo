@@ -85,7 +85,7 @@ class SyncSettingsSelector : Screen() {
         state: SyncSettingsSelectorViewModel.State,
         model: SyncSettingsSelectorViewModel,
     ) {
-        options.forEach { option ->
+        options.filter { it.supportsSync }.forEach { option ->
             LabeledCheckbox(
                 label = stringResource(option.label),
                 checked = option.getter(state.options),

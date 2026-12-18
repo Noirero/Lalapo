@@ -81,6 +81,7 @@ class SyncPreferences(
         preferenceStore.getBoolean("sync_anime_categories", true).set(syncSettings.animeCategories)
         preferenceStore.getBoolean("sync_episodes", true).set(syncSettings.episodes)
         preferenceStore.getBoolean("sync_anime_tracking", true).set(syncSettings.animeTracking)
+        preferenceStore.getBoolean("sync_anime_history", true).set(syncSettings.animeHistory)
         preferenceStore.getBoolean("sync_app_settings", true).set(syncSettings.appSettings)
         preferenceStore.getBoolean("sync_source_settings", true).set(syncSettings.sourceSettings)
         preferenceStore.getBoolean("sync_private_settings", true).set(syncSettings.privateSettings)
@@ -116,6 +117,19 @@ class SyncPreferences(
         private const val ETAG_KEY = "sync_etag"
 
         val deviceLocalKeys = setOf(DEVICE_ID_KEY, ETAG_KEY)
+
+        // A settings sync must not change what this device will send on its next run.
+        val selectorKeys = setOf(
+            "sync_anime_lib_entries",
+            "sync_anime_categories",
+            "sync_episodes",
+            "sync_anime_tracking",
+            "sync_anime_history",
+            "sync_app_settings",
+            "sync_source_settings",
+            "sync_private_settings",
+            "sync_custom_information",
+        )
     }
 }
 // <-- AM (SYNC)

@@ -3,6 +3,10 @@ package eu.kanade.tachiyomi.data.connection.syncmiru.service
 import eu.kanade.domain.connection.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupAnime
+import eu.kanade.tachiyomi.data.backup.models.BackupHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
+import eu.kanade.tachiyomi.data.connection.syncmiru.syncProviders
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -22,7 +26,7 @@ class SyncYomiTest {
     private val remote = Backup(backupAnime = listOf(BackupAnime(1, "/remote")))
     private val calls = mutableListOf<Request>()
 
-    private suspend fun sync(get: Int, put: Int, bytes: ByteArray): Backup {
+    private fun service(get: Int, put: Int, bytes: ByteArray): SyncYomiSyncService {
         calls.clear()
         val prefs = mockk<SyncPreferences>()
         every { prefs.clientHost.get() } returns "https://example.org"
@@ -39,7 +43,30 @@ class SyncYomiTest {
                 .body(bytes.toResponseBody())
                 .build()
         }.build()
-        return SyncYomiSyncService(mockk(), Json, prefs, mockk(relaxed = true), client).doSync(local)
+        return SyncYomiSyncService(mockk(), Json, prefs, mockk(relaxed = true), client)
+    }
+
+    private suspend fun sync(get: Int, put: Int, bytes: ByteArray): Backup {
+        return service(get, put, bytes).doSync(local)
+    }
+
+    @Test
+    fun `history opt-out preserves server history without importing it or changing the selector`() = runTest {
+        val history = listOf(BackupHistory("/episode", 42))
+        val existing = Backup(
+            backupAnime = listOf(BackupAnime(1, "/local", history = history)),
+            backupPreferences = listOf(BackupPreference("sync_anime_history", BooleanPreferenceValue(true))),
+        )
+        val input = local.copy(options = local.options.copy(animeHistory = false))
+        val provider = service(200, 200, ProtoBuf.encodeToByteArray(Backup.serializer(), existing))
+        val applied = mutableListOf<Backup>()
+        syncProviders(listOf(provider), input, { applied += it }, {})
+        val buffer = okio.Buffer()
+        checkNotNull(calls.last().body).writeTo(buffer)
+        val sent = ProtoBuf.decodeFromByteArray(Backup.serializer(), buffer.readByteArray())
+        assertEquals(history, sent.backupAnime.single().history)
+        assertTrue(applied.single().backupAnime.single().history.isEmpty())
+        assertTrue(applied.single().backupPreferences.isEmpty())
     }
 
     @Test
