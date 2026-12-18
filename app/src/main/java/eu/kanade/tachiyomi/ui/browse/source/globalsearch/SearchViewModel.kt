@@ -28,6 +28,7 @@ import tachiyomi.domain.anime.interactor.GetAnime
 import tachiyomi.domain.anime.interactor.NetworkToLocalAnime
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.source.local.isLocal
 import java.util.concurrent.Executors
 
 abstract class SearchViewModel(
@@ -90,7 +91,7 @@ abstract class SearchViewModel(
 
     open fun getEnabledSources(): List<AnimeSource> {
         return sourceManager.getAll()
-            .filter { it.lang in enabledLanguages && "${it.id}" !in disabledSources }
+            .filter { (it.isLocal() || it.lang in enabledLanguages) && "${it.id}" !in disabledSources }
             .sortedWith(
                 compareBy(
                     { "${it.id}" !in pinnedSources },

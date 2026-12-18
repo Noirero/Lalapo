@@ -2,7 +2,6 @@ package eu.kanade.domain.source.interactor
 
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.source.service.SourcePreferences
-import tachiyomi.core.common.preference.getAndSet
 
 @Inject
 class ToggleLanguage(
@@ -10,9 +9,9 @@ class ToggleLanguage(
 ) {
 
     fun await(language: String) {
-        val isEnabled = language in preferences.enabledLanguages.get()
-        preferences.enabledLanguages.getAndSet { enabled ->
-            if (isEnabled) enabled.minus(language) else enabled.plus(language)
+        synchronized(preferences.enabledLanguages) {
+            val enabled = preferences.enabledLanguages.get()
+            preferences.enabledLanguages.set(if (language in enabled) enabled - language else enabled + language)
         }
     }
 }
