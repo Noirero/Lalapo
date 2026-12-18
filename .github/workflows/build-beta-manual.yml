@@ -56,7 +56,7 @@ jobs:
 
       # Internal preview builds use the app's default Android versionCode, not a public release allocation.
       - name: Assemble APK
-        run: ./gradlew assemblePreview -Pinclude-cast
+        run: ./gradlew assemblePreview
         env:
           LALAPO_GITHUB_RELEASE: 'true'
           storeFileBase64: ${{ secrets.SIGNING_KEY }}

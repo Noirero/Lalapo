@@ -35,7 +35,7 @@ The redesign keeps the existing source, download, tracking, backup, and mpv engi
 - Continue Watching presentation in Library.
 - Global search scopes for Library / Sources / All.
 - Contextual player controls with mpv-backed advanced settings.
-- Internal, Cast, Picture-in-Picture, and external playback targets.
+- Internal playback with Picture-in-Picture and support for external players.
 - Tracking support for supported anime trackers.
 - Categories, filtering, sorting, grouping, and bulk library actions.
 - Downloads, backup/restore, Cross Sync, and Google Drive/SyncYomi integrations where configured.

@@ -81,9 +81,9 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ needs.get_tag.outputs.is_preview }}" == "true" ]]; then
-            ./gradlew assemblePreview -Pinclude-cast -Penable-updater
+            ./gradlew assemblePreview -Penable-updater
           else
-            ./gradlew assembleRelease -Pinclude-cast -Penable-updater
+            ./gradlew assembleRelease -Penable-updater
           fi
         env:
           storeFileBase64: ${{ secrets.SIGNING_KEY }}

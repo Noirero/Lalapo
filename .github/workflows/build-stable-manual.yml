@@ -76,7 +76,7 @@ jobs:
           echo "Distribution policy: publish only APKs built from the current protected branch tip; historical commit artifacts are for testing, not app updates." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Assemble APK
-        run: ./gradlew assembleRelease -Pinclude-cast
+        run: ./gradlew assembleRelease
         env:
           LALAPO_GITHUB_RELEASE: 'true'
           storeFileBase64: ${{ secrets.SIGNING_KEY }}
