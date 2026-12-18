@@ -20,6 +20,7 @@ object EpisodeRecognition {
      * Example: Bleach 567: Down With Snowwhite -R> 567
      */
     private val number = Regex(NUMBER_PATTERN)
+    private val resolution = Regex("""(?<=\d)[.,-]\d{3,4}p(?=$|[^a-z0-9])""")
 
     // AY -->
 
@@ -57,6 +58,8 @@ object EpisodeRecognition {
         var cleanEpisodeName = episodeName.lowercase()
             // Remove anime title from episode title.
             .replace(animeTitle.lowercase(), "").trim()
+            // A resolution suffix such as E03.1080p is not a fractional episode.
+            .replace(resolution, " ")
             // Remove comma's or hyphens.
             .replace(',', '.')
             .replace('-', '.')
