@@ -110,26 +110,15 @@ class LocalSource(
                 }
             }
 
-        filters.forEach { filter ->
-            when (filter) {
-                is OrderBy.Popular -> {
-                    animeDirs = if (filter.state!!.ascending) {
-                        animeDirs.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
-                    } else {
-                        animeDirs.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
-                    }
-                }
-                is OrderBy.Latest -> {
-                    animeDirs = if (filter.state!!.ascending) {
-                        animeDirs.sortedBy(UniFile::lastModified)
-                    } else {
-                        animeDirs.sortedByDescending(UniFile::lastModified)
-                    }
-                }
-                else -> {
-                    /* Do nothing */
-                }
+        filters.filterIsInstance<OrderBy>().forEach { filter ->
+            val selection = filter.state ?: return@forEach
+            val byTitle = compareBy<UniFile, String>(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() }
+            val comparator = when (selection.index) {
+                0 -> byTitle
+                1 -> compareBy(UniFile::lastModified).then(byTitle)
+                else -> return@forEach
             }
+            animeDirs = animeDirs.sortedWith(if (selection.ascending) comparator else comparator.reversed())
         }
 
         val animes = animeDirs
