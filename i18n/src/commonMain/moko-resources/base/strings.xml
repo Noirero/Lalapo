@@ -488,6 +488,8 @@
     <string name="pref_reset_user_agent_string">Reset default user agent string</string>
     <string name="requires_app_restart">Requires app restart to take effect</string>
     <string name="cookies_cleared">Cookies cleared</string>
+    <string name="page_cookies_cleared">No cookies remain visible to this page.</string>
+    <string name="page_cookies_remaining">Could not verify that all page cookies were cleared. Shared domain cookies may remain.</string>
     <string name="pref_invalidate_download_cache">Reindex downloads</string>
     <string name="pref_invalidate_download_cache_summary">Force app to recheck downloaded chapters</string>
     <string name="download_cache_invalidated">Recreating download index</string>

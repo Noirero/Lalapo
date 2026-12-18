@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.webview
 import android.content.Context
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -15,10 +16,14 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import logcat.LogPriority
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.MR
 
 @AssistedInject
 class WebViewViewModel(
@@ -58,12 +63,20 @@ class WebViewViewModel(
         context.openInBrowser(url, forceDefaultBrowser = true)
     }
 
-    fun clearCookies(url: String) {
-        url.toHttpUrlOrNull()?.let {
-            val cleared = network.cookieJar.remove(it)
-            logcat { "Cleared $cleared cookies for: $url" }
-        }
+    fun clearCookies(context: Context, url: String) {
+        viewModelScope.launch { network.clearPageCookies(context, url) }
     }
 
     fun defaultUserAgentProvider() = network.defaultUserAgentProvider()
+}
+
+internal suspend fun NetworkHelper.clearPageCookies(context: Context, url: String) {
+    val cleared = try {
+        withIOContext { url.toHttpUrlOrNull()?.let(cookieJar::clearPage) == true }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+    context.toast(if (cleared) MR.strings.page_cookies_cleared else MR.strings.page_cookies_remaining)
 }
