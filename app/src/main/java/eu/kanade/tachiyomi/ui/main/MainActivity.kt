@@ -327,7 +327,13 @@ class MainActivity : BaseActivity() {
                 savedInstanceState.getLong(SAVED_STATE_ANIME_KEY),
                 savedInstanceState.getLong(SAVED_STATE_EPISODE_KEY),
                 savedInstanceState.getBoolean(SAVED_STATE_PRIVATE_KEY, true),
+                savedInstanceState.getBoolean(SAVED_STATE_PRIVATE_PROGRESS_KEY, true),
             )
+        }
+        lifecycleScope.launch {
+            preferences.incognitoMode.changes().collect { enabled ->
+                if (enabled) externalIntents.pending?.privatePlayback = true
+            }
         }
         externalPlayerResult = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult(),
@@ -538,6 +544,7 @@ class MainActivity : BaseActivity() {
             outState.putLong(SAVED_STATE_ANIME_KEY, it.animeId)
             outState.putLong(SAVED_STATE_EPISODE_KEY, it.episodeId)
             outState.putBoolean(SAVED_STATE_PRIVATE_KEY, it.privateAtLaunch)
+            outState.putBoolean(SAVED_STATE_PRIVATE_PROGRESS_KEY, it.privatePlayback || preferences.incognitoMode.get())
         }
     }
     // <-- AY
@@ -562,6 +569,7 @@ class MainActivity : BaseActivity() {
         const val SAVED_STATE_ANIME_KEY = "saved_state_anime_key"
         const val SAVED_STATE_EPISODE_KEY = "saved_state_episode_key"
         private const val SAVED_STATE_PRIVATE_KEY = "saved_state_external_private"
+        private const val SAVED_STATE_PRIVATE_PROGRESS_KEY = "saved_state_external_private_progress"
 
         private var externalPlayerResult: ActivityResultLauncher<Intent>? = null
 
