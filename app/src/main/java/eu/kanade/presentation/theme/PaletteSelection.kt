@@ -8,9 +8,11 @@ import androidx.compose.material3.dynamicLightColorScheme
 import eu.kanade.domain.ui.model.DesignStyle
 import eu.kanade.domain.ui.model.ModernThemePreset
 import eu.kanade.presentation.theme.palette.CustomPalette
+import eu.kanade.presentation.theme.palette.Intensity
 import eu.kanade.presentation.theme.palette.PaletteEffects
 import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
+import eu.kanade.presentation.theme.palette.Seeds
 import eu.kanade.presentation.theme.palette.resolvePalette
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.isDynamicColorAvailable
@@ -23,14 +25,20 @@ internal fun Context.expressiveColors(dark: Boolean): ColorScheme? {
 internal val PalettePreset.artworkPreset get() = ModernThemePreset.valueOf(name)
 
 /** A visual ID opts in. A palette or accent alone can never switch an existing installation. */
-internal data class PaletteSelection(val preset: PalettePreset, val source: PaletteSource, val accent: String) {
+internal data class PaletteSelection(
+    val preset: PalettePreset,
+    val source: PaletteSource,
+    val accent: String,
+    val image: Seeds? = null,
+    val intensity: Intensity = Intensity.BALANCED,
+) {
     fun resolve(dark: Boolean, amoled: Boolean, dynamic: ColorScheme?) = resolvePalette(
         style = DesignStyle.MODERN,
         preset = preset,
         source = source,
         dark = dark,
         amoled = amoled,
-        custom = CustomPalette(manual = accent),
+        custom = CustomPalette(manual = accent, image = image, intensity = intensity),
         expressive = dynamic,
         legacy = { error("A selected preset always resolves a Modern palette") },
     )

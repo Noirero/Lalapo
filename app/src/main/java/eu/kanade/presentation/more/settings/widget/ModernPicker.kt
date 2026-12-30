@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.widget
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -52,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import eu.kanade.presentation.theme.LocalPersonalWallpaper
+import eu.kanade.presentation.theme.LocalWallpaperSelection
 import eu.kanade.presentation.theme.ModernThemeDefinitions
 import eu.kanade.presentation.theme.PaletteSelection
 import eu.kanade.presentation.theme.artworkPreset
@@ -121,7 +125,7 @@ internal fun ModernPicker(
         Text(stringResource(AMMR.strings.theme_choose_visual), Modifier.padding(horizontal = PrefsHorizontalPadding))
         return
     }
-    val selection = PaletteSelection(preset, source, accent)
+    val selection = LocalWallpaperSelection.current ?: PaletteSelection(preset, source, accent)
     var open by rememberSaveable { mutableStateOf(false) }
     val panel = colors.surfaceContainer.copy(alpha = 1f)
     Surface(
@@ -234,6 +238,11 @@ private fun Swatches(scheme: ColorScheme) {
 
 @Composable
 private fun Artwork(preset: PalettePreset, accent: String, modifier: Modifier) {
+    val personal = LocalPersonalWallpaper.current
+    if (preset == PalettePreset.CUSTOM && personal != null) {
+        Image(personal.images.preview.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop)
+        return
+    }
     val definition = ModernThemeDefinitions.find(preset.artworkPreset)
     val image = modernWallpaperResource(true, definition?.artworkIdentity)
     if (image != null) {

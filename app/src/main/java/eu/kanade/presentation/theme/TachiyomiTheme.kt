@@ -42,6 +42,7 @@ import eu.kanade.presentation.theme.colorscheme.TidalWaveColorScheme
 import eu.kanade.presentation.theme.colorscheme.TokyoNightColorScheme
 import eu.kanade.presentation.theme.colorscheme.YinYangColorScheme
 import eu.kanade.presentation.theme.colorscheme.YotsubaColorScheme
+import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
 import mihon.app.di.appGraph
 import tachiyomi.presentation.core.util.collectAsState
@@ -54,6 +55,7 @@ fun TachiyomiTheme(
     modernThemePreset: ModernThemePreset? = null,
     wallpaperEnabled: Boolean = true,
     privateSession: Boolean? = null,
+    allowPersonalWallpaper: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -68,18 +70,30 @@ fun TachiyomiTheme(
     } else {
         null
     }
+    val sessionActive = if (selection != null) {
+        privateSession ?: context.appGraph.basePreferences.incognitoMode.collectAsState().value
+    } else {
+        false
+    }
+    val revision = if (allowPersonalWallpaper && wallpaperEnabled && selection?.preset == PalettePreset.CUSTOM) {
+        rememberWallpaperRevision(uiPreferences, sessionActive)
+    } else {
+        null
+    }
+    val active = if (revision != null && uiPreferences.wallpaperSync.collectAsState().value) {
+        selection?.copy(image = revision.seeds, intensity = uiPreferences.wallpaperIntensity.collectAsState().value)
+    } else {
+        selection
+    }
     BaseTachiyomiTheme(
         appTheme = appTheme ?: uiPreferences.appTheme.collectAsState().value,
         isAmoled = amoled ?: uiPreferences.themeDarkAmoled.collectAsState().value,
         designStyle = style,
         modernThemePreset = selection?.preset?.artworkPreset ?: modernThemePreset
             ?: uiPreferences.modernThemePreset.collectAsState().value,
-        selection = selection,
-        privateSession = if (selection != null) {
-            privateSession ?: context.appGraph.basePreferences.incognitoMode.collectAsState().value
-        } else {
-            false
-        },
+        selection = active,
+        privateSession = sessionActive,
+        wallpaper = revision,
         wallpaperEnabled = wallpaperEnabled,
         content = content,
     )
@@ -95,7 +109,7 @@ fun TachiyomiPreviewTheme(
 ) = BaseTachiyomiTheme(appTheme, isAmoled, designStyle, modernThemePreset, wallpaperEnabled = false, content = content)
 
 @Composable
-private fun BaseTachiyomiTheme(
+internal fun BaseTachiyomiTheme(
     appTheme: AppTheme,
     isAmoled: Boolean,
     designStyle: DesignStyle,
@@ -103,6 +117,7 @@ private fun BaseTachiyomiTheme(
     wallpaperEnabled: Boolean,
     selection: PaletteSelection? = null,
     privateSession: Boolean = false,
+    wallpaper: WallpaperRevision? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -168,14 +183,17 @@ private fun BaseTachiyomiTheme(
     }
 
     val sessionPalette = modernVisualPalette.forSession(privateSession)
-    val builtInWallpaperEnabled = wallpaperEnabled && !sessionPalette.wallpaperHidden &&
-        modernDefinition != null && modernDefinition.preset != ModernThemePreset.CUSTOM
+    val personal = sessionPalette.visiblePersonalWallpaper(
+        wallpaper?.takeIf { wallpaperEnabled && selection?.preset == PalettePreset.CUSTOM },
+    )
+    val showWallpaper = wallpaperEnabled && !sessionPalette.wallpaperHidden &&
+        (personal != null || (modernDefinition != null && modernDefinition.preset != ModernThemePreset.CUSTOM))
     val presentationColorScheme =
-        remember(colorScheme, builtInWallpaperEnabled, isDark, isAmoled, modernVisualPalette) {
+        remember(colorScheme, showWallpaper, isDark, isAmoled, modernVisualPalette) {
             val components = modernVisualPalette.componentScheme
             if (components != null) {
                 // Only the page backdrop exposes artwork. Dialogs, menus and sheets keep opaque fills.
-                if (builtInWallpaperEnabled) {
+                if (showWallpaper) {
                     components.copy(background = components.pageBackdrop())
                 } else {
                     components
@@ -183,7 +201,7 @@ private fun BaseTachiyomiTheme(
             } else {
                 resolveModernPresentationColorScheme(
                     colorScheme = colorScheme,
-                    wallpaperEnabled = builtInWallpaperEnabled,
+                    wallpaperEnabled = showWallpaper,
                     isDark = isDark,
                     isAmoled = isDark && isAmoled,
                 )
@@ -194,6 +212,8 @@ private fun BaseTachiyomiTheme(
     val latestContent by rememberUpdatedState(content)
     val themedContent = remember { movableContentOf { latestContent() } }
     CompositionLocalProvider(
+        LocalPersonalWallpaper provides personal,
+        LocalWallpaperSelection provides selection?.takeIf { personal != null },
         LocalModernVisualPalette provides sessionPalette,
         LocalModernArtworkIdentity provides (
             modernDefinition?.artworkIdentity
@@ -201,7 +221,7 @@ private fun BaseTachiyomiTheme(
             ),
     ) {
         MaterialExpressiveTheme(colorScheme = presentationColorScheme) {
-            if (builtInWallpaperEnabled) {
+            if (showWallpaper) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     ModernGlobalBackground(modifier = Modifier.fillMaxSize())
                     themedContent()

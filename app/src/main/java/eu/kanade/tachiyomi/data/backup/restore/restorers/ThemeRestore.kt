@@ -23,6 +23,8 @@ internal fun restoreThemeChoices(
 
     for ((key, entry) in incoming) {
         if (key == LEGACY) continue
+        // A backup can request a reselect notice, never clear the local wallpaper or its marker.
+        if (key == WALLPAPER_EXPECTED && current[key] == true) continue
         if (key in identifiers && current[key] is String && !valid(key, current[key])) continue
         val raw = when (val value = entry.value) {
             is StringPreferenceValue -> value.value

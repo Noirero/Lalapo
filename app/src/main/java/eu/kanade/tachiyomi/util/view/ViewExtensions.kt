@@ -29,10 +29,11 @@ import mihon.app.di.appGraph
 inline fun ComponentActivity.setComposeContent(
     parent: CompositionContext? = null,
     privateSession: State<Boolean>? = null,
+    allowPersonalWallpaper: Boolean = false,
     crossinline content: @Composable () -> Unit,
 ) {
     setContent(parent) {
-        TachiyomiTheme(privateSession = privateSession?.value) {
+        TachiyomiTheme(privateSession = privateSession?.value, allowPersonalWallpaper = allowPersonalWallpaper) {
             CompositionLocalProvider(
                 LocalTextStyle provides MaterialTheme.typography.bodySmall,
                 LocalContentColor provides MaterialTheme.colorScheme.onBackground,

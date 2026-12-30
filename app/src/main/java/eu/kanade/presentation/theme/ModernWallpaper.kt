@@ -58,6 +58,10 @@ internal fun ModernVisualPalette.visibleWallpaper(identity: ModernArtworkIdentit
 @Composable
 internal fun ModernGlobalBackground(modifier: Modifier = Modifier) {
     val palette = LocalModernVisualPalette.current
+    LocalPersonalWallpaper.current?.let {
+        PersonalWallpaper(it.images.blur, sharp = false, modifier = modifier)
+        return
+    }
     val resourceId = palette.visibleWallpaper(LocalModernArtworkIdentity.current) ?: return
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -123,6 +127,10 @@ internal fun ModernGlobalBackground(modifier: Modifier = Modifier) {
 @Composable
 internal fun ModernSharpWallpaper(modifier: Modifier = Modifier) {
     val palette = LocalModernVisualPalette.current
+    LocalPersonalWallpaper.current?.let {
+        PersonalWallpaper(it.images.sharp, sharp = true, modifier = modifier)
+        return
+    }
     val resourceId = palette.visibleWallpaper(LocalModernArtworkIdentity.current) ?: return
     val scheme = MaterialTheme.colorScheme
     val isLight = scheme.background.luminance() >= 0.5f
@@ -166,7 +174,7 @@ internal fun ModernSharpWallpaper(modifier: Modifier = Modifier) {
     }
 }
 
-private object ModernBlurredWallpaperCache {
+internal object ModernBlurredWallpaperCache {
     private const val BLUR_WIDTH = 135
     private const val BLUR_HEIGHT = 301
     private const val BLUR_RADIUS = 7
@@ -212,7 +220,7 @@ private object ModernBlurredWallpaperCache {
         )
     }
 
-    private fun boxBlur(source: Bitmap, radius: Int, passes: Int): Bitmap {
+    fun boxBlur(source: Bitmap, radius: Int, passes: Int): Bitmap {
         val width = source.width
         val height = source.height
         var pixels = IntArray(width * height)

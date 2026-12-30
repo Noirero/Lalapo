@@ -3,17 +3,88 @@ package eu.kanade.presentation.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import eu.kanade.presentation.theme.colorscheme.MonetCompatColorScheme
+import eu.kanade.presentation.theme.palette.Intensity
 import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
+import eu.kanade.presentation.theme.palette.Seeds
 import eu.kanade.presentation.theme.palette.contrastOn
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
 import java.security.MessageDigest
 
 class ComponentColorsTest {
+    @Test
+    fun `adaptive background keeps manual accent and independent palette priority across image extremes`() {
+        val manual = PaletteSelection(PalettePreset.CUSTOM, PaletteSource.MATCH_THEME, "#CC1122")
+        val emerald = requireNotNull(PalettePreset.EMERALD.seeds)
+        val variants = Intensity.entries.map { intensity ->
+            manual.copy(image = emerald, intensity = intensity).resolve(true, false, null).scheme.primary
+        }
+        assertEquals(3, variants.distinct().size)
+        val extremes = listOf(Color.Black, Color.White, Color.Gray, Color.Red, Color.Green, Color.Blue, Color.Magenta)
+        val images = listOf(emerald, Seeds(Color.Red, Color.Green, Color.Blue)) +
+            extremes.map { Seeds(it, it, it) }
+        var minimum = Float.MAX_VALUE
+        for ((dark, amoled) in listOf(false to false, true to false, true to true)) {
+            for (source in listOf(
+                PaletteSource.MATCH_THEME,
+                PaletteSource.MONOCHROME,
+                PaletteSource.BLOOD_ECLIPSE,
+                PaletteSource.SHANA,
+            )) {
+                val base = manual.copy(source = source)
+                val original = base.resolve(dark, amoled, null)
+                for (image in images) {
+                    for (intensity in Intensity.entries) {
+                        val selection = base.copy(image = image, intensity = intensity)
+                        val result = selection.resolve(dark, amoled, null)
+                        assertEquals(original.effects, selection.copy(image = null).resolve(dark, amoled, null).effects)
+                        if (source != PaletteSource.MATCH_THEME) assertEquals(original.effects, result.effects)
+                        val palette = requireNotNull(result.effects).asVisualPalette(result.scheme)
+                        val scheme = requireNotNull(palette.componentScheme)
+                        fun verify(text: Color, fill: Color) {
+                            val ratio = text.contrastOn(fill)
+                            assertTrue(ratio >= 4.5f, "$selection dark=$dark amoled=$amoled $text on $fill: $ratio")
+                            minimum = minOf(minimum, ratio)
+                        }
+                        for (sharp in listOf(true, false)) {
+                            for (wash in scheme.wallpaperWash(sharp)) {
+                                for (pixel in extremes) {
+                                    val underlay = wash.compositeOver(pixel)
+                                    val fill = if (sharp) underlay else scheme.pageBackdrop().compositeOver(underlay)
+                                    verify(scheme.onBackground, fill)
+                                    verify(scheme.onSurface, fill)
+                                    verify(scheme.onSurfaceVariant, fill)
+                                    verify(scheme.onBackground.copy(alpha = SECONDARY_ALPHA).compositeOver(fill), fill)
+                                    verify(scheme.onSurface, fill.pressed(scheme.onSurface))
+                                    verify(scheme.primary, fill.pressed(scheme.primary))
+                                    val glass = scheme.surfaceContainer.copy(alpha = 0.70f).compositeOver(fill)
+                                    verify(scheme.onSurfaceVariant, glass)
+                                    verify(scheme.primary, glass.pressed(scheme.primary))
+                                    for (panel in listOf(
+                                        palette.surfaceGradientStart,
+                                        palette.surfaceGradientMiddle,
+                                        palette.surfaceGradientEnd,
+                                    )) {
+                                        verify(scheme.onSurface, panel.compositeOver(fill))
+                                    }
+                                }
+                            }
+                        }
+                        for (fill in listOf(palette.activeGradientStart, palette.activeGradientEnd)) {
+                            verify(palette.accentGradientContentColor, fill.pressed(palette.accentGradientContentColor))
+                        }
+                    }
+                }
+            }
+        }
+        println("Minimum personal wallpaper contrast: $minimum")
+    }
+
     private fun ModernLibraryChrome.colors() = listOf(
         surfaceStart, surfaceEnd, border, borderGlow, selectedStart, selectedEnd,
         selectedBorder, content, contentMuted, selectedContent, titleColor, headerSubtitleColor,

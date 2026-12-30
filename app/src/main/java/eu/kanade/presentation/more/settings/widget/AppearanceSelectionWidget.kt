@@ -114,6 +114,7 @@ internal fun AppearanceSelectionWidget(uiPreferences: UiPreferences) {
                 )
                 if (preset == PalettePreset.CUSTOM) {
                     AccentEditor(accent) { uiPreferences.customAccent.set(it) }
+                    WallpaperEditor(uiPreferences, PaletteSource.fromId(paletteId))
                 }
             }
 

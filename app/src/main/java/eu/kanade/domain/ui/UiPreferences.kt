@@ -9,6 +9,7 @@ import eu.kanade.domain.ui.model.ModernThemePreset
 import eu.kanade.domain.ui.model.StartScreen
 import eu.kanade.domain.ui.model.TabletUiMode
 import eu.kanade.domain.ui.model.ThemeMode
+import eu.kanade.presentation.theme.palette.Intensity
 import eu.kanade.presentation.theme.palette.PaletteSource
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.isDynamicColorAvailable
@@ -43,6 +44,9 @@ class UiPreferences(
     internal val visualId = preferenceStore.getString(ThemeKeys.VISUAL, ThemeKeys.PREVIOUS)
     internal val paletteId = preferenceStore.getString(ThemeKeys.PALETTE, PaletteSource.MATCH_THEME.id)
     internal val customAccent = preferenceStore.getString(ThemeKeys.ACCENT, "#5B6CFF")
+    internal val wallpaperExpected = preferenceStore.getBoolean(ThemeKeys.WALLPAPER_EXPECTED, false)
+    internal val wallpaperSync = preferenceStore.getBoolean(ThemeKeys.WALLPAPER_SYNC, true)
+    internal val wallpaperIntensity = preferenceStore.getEnum(ThemeKeys.WALLPAPER_INTENSITY, Intensity.BALANCED)
     internal val initialThemeDefault = preferenceStore.getBoolean(ThemeKeys.initialDefault, false)
 
     val modernThemePreset: Preference<ModernThemePreset> = preferenceStore.getEnum(

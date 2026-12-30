@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import eu.kanade.presentation.theme.LocalModernArtworkIdentity
 import eu.kanade.presentation.theme.LocalModernVisualPalette
+import eu.kanade.presentation.theme.LocalPersonalWallpaper
 import eu.kanade.presentation.theme.ModernVisualPalette
 import eu.kanade.presentation.theme.modernIdentityMotif
 import eu.kanade.presentation.theme.modernWallpaperResource
@@ -19,7 +20,7 @@ import eu.kanade.presentation.theme.modernWallpaperResource
 @Composable
 internal fun Modifier.modernLibraryBackground(): Modifier {
     val palette = LocalModernVisualPalette.current
-    if (!palette.isModern) return this
+    if (!palette.isModern || LocalPersonalWallpaper.current != null) return this
 
     val identity = LocalModernArtworkIdentity.current
     val resource = modernWallpaperResource(isModern = true, identity = identity)

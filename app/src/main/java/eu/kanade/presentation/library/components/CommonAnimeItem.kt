@@ -51,6 +51,7 @@ import eu.kanade.presentation.anime.components.AnimeCover
 import eu.kanade.presentation.components.modernCoverTreatment
 import eu.kanade.presentation.theme.LocalModernArtworkIdentity
 import eu.kanade.presentation.theme.LocalModernVisualPalette
+import eu.kanade.presentation.theme.LocalPersonalWallpaper
 import eu.kanade.presentation.theme.ModernLibraryGeometry
 import eu.kanade.presentation.theme.modernLibraryChromeCover
 import eu.kanade.presentation.theme.modernLibraryChromeSurface
@@ -577,6 +578,8 @@ fun AnimeListItem(
                         .clip(chrome.cardShape)
                         .modernLibraryChromeSurface(chrome, chrome.cardShape, selected = isSelected)
                         .semantics { selected = isSelected }
+                } else if (LocalPersonalWallpaper.current != null) {
+                    Modifier.background(MaterialTheme.colorScheme.surfaceContainer).selectedBackground(isSelected)
                 } else {
                     Modifier.selectedBackground(isSelected)
                 },
