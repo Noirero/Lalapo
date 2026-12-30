@@ -143,12 +143,19 @@ class AnimeScreen(
 
         val details = if (enhanced) {
             val offline by context.appGraph.basePreferences.downloadedOnly.collectAsState()
-            val next = key(successState.anime, successState.episodes, offline) {
-                produceState<Episode?>(null) {
-                    if (successState.anime.fetchType == FetchType.Episodes) {
+            // Selection and download percentages change frequently. Neither changes the playback order.
+            val next = if (successState.anime.fetchType == FetchType.Episodes) {
+                val episodes = remember(successState.episodes) { successState.episodes.map { it.episode } }
+                val downloaded = remember(successState.episodes) {
+                    successState.episodes.mapNotNull { if (it.isDownloaded) it.id else null }
+                }
+                key(successState.anime, episodes, downloaded, offline) {
+                    produceState<Episode?>(null) {
                         value = withIOContext { viewModel.getNextUnseenEpisode() }
-                    }
-                }.value
+                    }.value
+                }
+            } else {
+                null
             }
             // The empty item can disappear before all active flags have been cleared.
             DetailsOptions(layout, offline, next) { scope.async { viewModel.resetDetailsFilters() }.await() }
