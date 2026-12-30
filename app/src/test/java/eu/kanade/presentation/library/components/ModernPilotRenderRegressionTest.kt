@@ -69,10 +69,12 @@ import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
+import eu.kanade.domain.ui.ThemeKeys
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.DesignStyle
 import eu.kanade.domain.ui.model.ModernThemePreset
+import eu.kanade.presentation.anime.DetailsHero
 import eu.kanade.presentation.browse.GlobalSearchScope
 import eu.kanade.presentation.browse.components.GlobalSearchToolbar
 import eu.kanade.presentation.components.AppStateBanners
@@ -114,6 +116,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.TriState
+import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.anime.model.AnimeCover
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryGroup
@@ -255,6 +258,14 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
                     ) {
                         ModernSharpWallpaper()
                     }
+                    DetailsHero(
+                        anime = Anime.create().copy(ogTitle = "Solstice"),
+                        sourceName = "",
+                        layout = if (dark) ThemeKeys.EXPRESSIVE else ThemeKeys.COMPACT,
+                        top = 0.dp,
+                        onCover = {},
+                        search = { _, _ -> },
+                    )
                 }
             }
         }
@@ -268,6 +279,7 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
         compose.runOnIdle { active = true }
         compose.onNodeWithText("Private Session active").assertIsDisplayed()
         compose.onNodeWithText(offline).assertIsDisplayed()
+        compose.onNodeWithText("Solstice").assertExists()
         assertEquals(null, visibleId)
         for (tag in listOf("blur", "sharp")) {
             val hidden = pixel(tag)

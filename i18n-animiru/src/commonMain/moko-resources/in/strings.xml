@@ -21,6 +21,9 @@
     <string name="details_seen">Sudah ditonton</string>
     <string name="details_unseen">Belum ditonton</string>
     <string name="details_downloaded">Diunduh</string>
+    <string name="details_filter_active">Filter aktif</string>
+    <string name="details_queued">Dalam antrean unduhan</string>
+    <string name="details_downloading">Mengunduh: %1$d%%</string>
     <string name="details_cover">Buka gambar anime</string>
     <string name="details_source_name">Sumber: %1$s</string>
     <string name="details_reset_failed">Sebagian filter gagal direset. Periksa pengaturan filter.</string>

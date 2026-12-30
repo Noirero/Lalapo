@@ -1,6 +1,7 @@
 package eu.kanade.presentation.anime.components
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
@@ -56,6 +57,7 @@ fun AnimeToolbar(
     titleAlphaProvider: () -> Float,
     backgroundAlphaProvider: () -> Float,
     modifier: Modifier = Modifier,
+    enhanced: Boolean = false,
 ) {
     val isActionMode = actionModeCounter > 0
     AppBar(
@@ -82,7 +84,11 @@ fun AnimeToolbar(
                 )
             }
 
-            val filterTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current
+            val filterTint = when {
+                !hasFilters -> LocalContentColor.current
+                enhanced -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.active
+            }
             AppBarActions(
                 actions = buildList {
                     if (isActionMode) {
@@ -113,8 +119,16 @@ fun AnimeToolbar(
                     }
                     add(
                         AppBar.Action(
-                            title = stringResource(MR.strings.action_filter),
-                            icon = Icons.Outlined.FilterList,
+                            title = stringResource(
+                                if (enhanced &&
+                                    hasFilters
+                                ) {
+                                    AMMR.strings.details_filter_active
+                                } else {
+                                    MR.strings.action_filter
+                                },
+                            ),
+                            icon = if (enhanced && hasFilters) Icons.Filled.FilterAlt else Icons.Outlined.FilterList,
                             iconTint = filterTint,
                             onClick = onClickFilter,
                         ),

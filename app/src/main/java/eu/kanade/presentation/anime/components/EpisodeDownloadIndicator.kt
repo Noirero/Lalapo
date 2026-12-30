@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -63,6 +64,7 @@ fun EpisodeDownloadIndicator(
     fileSize: Long?,
     // <-- AM (FILE_SIZE)
     modifier: Modifier = Modifier,
+    staticQueue: Boolean = false,
 ) {
     when (val downloadState = downloadStateProvider()) {
         Download.State.NOT_DOWNLOADED -> NotDownloadedIndicator(
@@ -75,6 +77,7 @@ fun EpisodeDownloadIndicator(
             modifier = modifier,
             downloadState = downloadState,
             downloadProgressProvider = downloadProgressProvider,
+            staticQueue = staticQueue,
             onClick = onClick,
         )
         Download.State.DOWNLOADED -> DownloadedIndicator(
@@ -128,6 +131,7 @@ private fun DownloadingIndicator(
     downloadState: Download.State,
     downloadProgressProvider: () -> Int,
     onClick: (EpisodeDownloadAction) -> Unit,
+    staticQueue: Boolean,
     modifier: Modifier = Modifier,
 ) {
     var isMenuExpanded by remember { mutableStateOf(false) }
@@ -147,7 +151,9 @@ private fun DownloadingIndicator(
         val downloadProgress = downloadProgressProvider()
         val indeterminate = downloadState == Download.State.QUEUE ||
             (downloadState == Download.State.DOWNLOADING && downloadProgress == 0)
-        if (indeterminate) {
+        if (indeterminate && staticQueue) {
+            arrowColor = strokeColor
+        } else if (indeterminate) {
             arrowColor = strokeColor
             CircularProgressIndicator(
                 modifier = IndicatorModifier,
@@ -194,7 +200,7 @@ private fun DownloadingIndicator(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.ArrowDownward,
+            imageVector = if (indeterminate && staticQueue) Icons.Outlined.Schedule else Icons.Outlined.ArrowDownward,
             contentDescription = null,
             modifier = ArrowModifier,
             tint = arrowColor,

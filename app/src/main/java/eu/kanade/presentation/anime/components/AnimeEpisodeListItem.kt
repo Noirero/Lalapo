@@ -216,9 +216,18 @@ fun AnimeEpisodeListItem(
                 if (bookmark) {
                     Icon(Icons.Filled.Bookmark, stringResource(MR.strings.action_filter_bookmarked), tint = ink)
                 }
-                val downloaded = downloadStateProvider() == Download.State.DOWNLOADED
+                val download = downloadStateProvider()
+                val downloaded = download == Download.State.DOWNLOADED
                 if (downloaded || onDownloadClick != null) {
-                    val label = if (downloaded) stringResource(AMMR.strings.details_downloaded) else null
+                    val label = when (download) {
+                        Download.State.DOWNLOADED -> stringResource(AMMR.strings.details_downloaded)
+                        Download.State.QUEUE -> stringResource(AMMR.strings.details_queued)
+                        Download.State.DOWNLOADING -> stringResource(
+                            AMMR.strings.details_downloading,
+                            downloadProgressProvider(),
+                        )
+                        else -> null
+                    }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         EpisodeDownloadIndicator(
                             enabled = downloadIndicatorEnabled && onDownloadClick != null,
@@ -226,6 +235,7 @@ fun AnimeEpisodeListItem(
                             downloadProgressProvider = downloadProgressProvider,
                             onClick = { onDownloadClick?.invoke(it) },
                             fileSize = null,
+                            staticQueue = true,
                             modifier = Modifier.size(48.dp).semantics {
                                 if (label != null) stateDescription = label
                             },
@@ -441,6 +451,7 @@ fun NextEpisodeAiringListItem(
     title: String,
     date: String,
     modifier: Modifier = Modifier,
+    enhanced: Boolean = false,
 ) {
     Row(
         modifier = modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
@@ -452,12 +463,12 @@ fun NextEpisodeAiringListItem(
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 14.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.alpha(SECONDARY_ALPHA),
+                    modifier = Modifier.alpha(if (enhanced) 1f else SECONDARY_ALPHA),
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
-            Row(modifier = Modifier.alpha(SECONDARY_ALPHA)) {
+            Row(modifier = Modifier.alpha(if (enhanced) 1f else SECONDARY_ALPHA)) {
                 ProvideTextStyle(
                     value = MaterialTheme.typography.bodySmall,
                 ) {

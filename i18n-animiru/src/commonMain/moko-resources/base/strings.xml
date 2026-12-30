@@ -19,6 +19,9 @@
     <string name="details_seen">Watched</string>
     <string name="details_unseen">Unwatched</string>
     <string name="details_downloaded">Downloaded</string>
+    <string name="details_filter_active">Filters active</string>
+    <string name="details_queued">Queued for download</string>
+    <string name="details_downloading">Downloading: %1$d%%</string>
     <string name="details_cover">Open anime artwork</string>
     <string name="details_source_name">Source: %1$s</string>
     <string name="details_reset_failed">Could not reset all filters. Check your filter settings.</string>

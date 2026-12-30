@@ -21,6 +21,7 @@ import tachiyomi.presentation.core.util.secondaryItemAlpha
 fun MissingEpisodeCountListItem(
     count: Int,
     modifier: Modifier = Modifier,
+    enhanced: Boolean = false,
 ) {
     Row(
         modifier = modifier
@@ -28,7 +29,7 @@ fun MissingEpisodeCountListItem(
                 horizontal = MaterialTheme.padding.medium,
                 vertical = MaterialTheme.padding.small,
             )
-            .secondaryItemAlpha(),
+            .then(if (enhanced) Modifier else Modifier.secondaryItemAlpha()),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.medium),
     ) {

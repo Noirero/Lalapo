@@ -42,6 +42,10 @@ internal data class DetailsOptions(
 
 internal enum class DetailsEmpty { Episodes, Seasons, Filtered, Offline, Source }
 
+internal fun DetailsOptions.canPlay(state: AnimeViewModel.State.Success, episode: Episode): Boolean =
+    state.anime.isLocal() || (!offline && state.source !is StubSource) ||
+        state.episodes.any { it.id == episode.id && it.isDownloaded }
+
 internal fun detailsEmpty(
     type: FetchType,
     visible: Int,
@@ -51,10 +55,10 @@ internal fun detailsEmpty(
     filtered: Boolean,
 ): DetailsEmpty? = when {
     refreshing -> null
+    visible == 0 && filtered && !offlineWithoutFiles -> DetailsEmpty.Filtered
     stub -> DetailsEmpty.Source
     visible > 0 -> null
     offlineWithoutFiles -> DetailsEmpty.Offline
-    filtered -> DetailsEmpty.Filtered
     type == FetchType.Seasons -> DetailsEmpty.Seasons
     else -> DetailsEmpty.Episodes
 }

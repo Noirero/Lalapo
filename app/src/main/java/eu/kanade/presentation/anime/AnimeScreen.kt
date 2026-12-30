@@ -215,9 +215,7 @@ internal fun AnimeScreen(
             val total = remember(state.episodes, state.seasons) {
                 if (episodes) state.episodes.size else state.seasons.sumOf { it.seasonAnime.totalCount }.toInt()
             }
-            val next = details.next?.takeIf { target ->
-                state.source !is StubSource || state.episodes.any { it.id == target.id && it.isDownloaded }
-            }
+            val next = details.next?.takeIf { details.canPlay(state, it) }
             DetailsHero(
                 anime,
                 remember(state.source) { state.source.getNameForAnimeInfo() },
@@ -541,6 +539,7 @@ private fun AnimeScreenSmallImpl(
                 AnimeToolbar(
                     title = state.anime.title,
                     hasFilters = state.filterActive,
+                    enhanced = details != null,
                     navigateUp = navigateUp,
                     onClickFilter = onFilterClicked,
                     onClickShare = onShareClicked,
@@ -820,6 +819,7 @@ private fun AnimeScreenSmallImpl(
                                         state.anime.status.toInt() != SAnime.COMPLETED
                                     ) {
                                         NextEpisodeAiringListItem(
+                                            enhanced = details != null,
                                             title = stringResource(
                                                 AYMR.strings.display_mode_episode,
                                                 formatEpisodeNumber(state.airingEpisodeNumber),
@@ -983,6 +983,7 @@ private fun AnimeScreenLargeImpl(
                     modifier = Modifier.onSizeChanged { topBarHeight = it.height },
                     title = state.anime.title,
                     hasFilters = state.filterActive,
+                    enhanced = details != null,
                     navigateUp = navigateUp,
                     onClickFilter = onFilterButtonClicked,
                     onClickShare = onShareClicked,
@@ -1198,6 +1199,7 @@ private fun AnimeScreenLargeImpl(
                                                 state.anime.status.toInt() != SAnime.COMPLETED
                                             ) {
                                                 NextEpisodeAiringListItem(
+                                                    enhanced = details != null,
                                                     title = stringResource(
                                                         AYMR.strings.display_mode_episode,
                                                         formatEpisodeNumber(state.airingEpisodeNumber),
@@ -1403,6 +1405,7 @@ internal fun LazyGridScope.sharedEpisodeItems(
         when (item) {
             is EpisodeList.MissingCount -> {
                 MissingEpisodeCountListItem(
+                    enhanced = enhanced,
                     count = item.count,
                     // AY -->
                     modifier = itemModifier,

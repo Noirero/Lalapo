@@ -39,6 +39,7 @@ import coil3.annotation.DelicateCoilApi
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.intercept.Interceptor
+import coil3.request.ErrorResult
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import eu.kanade.domain.ui.ThemeKeys
@@ -50,6 +51,7 @@ import eu.kanade.presentation.theme.palette.PaletteSource
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.anime.AnimeSeasonItem
+import eu.kanade.tachiyomi.ui.anime.AnimeViewModel
 import eu.kanade.tachiyomi.ui.anime.EpisodeList
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -70,7 +72,9 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.components.TwoPanelBox
 import tachiyomi.presentation.core.i18n.stringResource
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w432dp-h900dp-xhdpi")
@@ -82,6 +86,8 @@ class DetailsRenderTest {
     val compose = createComposeRule()
     private val anime = Anime.create().copy(id = 12, source = 21, ogTitle = "Solstice", ogAuthor = "Studio Sun")
     private val source = StubSource(21, "en", "Fixture")
+    private val broken = anime.copy(id = 33, ogTitle = "No art")
+    private val failures = AtomicInteger()
     private lateinit var loader: ImageLoader
 
     @Before
@@ -92,6 +98,10 @@ class DetailsRenderTest {
             .components {
                 add(object : Interceptor {
                     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+                        if (chain.request.data == broken) {
+                            failures.incrementAndGet()
+                            return ErrorResult(null, chain.request, IllegalArgumentException("Missing image"))
+                        }
                         return SuccessResult(bitmap.asImage(), chain.request, DataSource.MEMORY)
                     }
                 })
@@ -185,6 +195,28 @@ class DetailsRenderTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w900dp-h800dp-xhdpi")
+    fun tabletKeepsBothPanesAndUsesThemedFallbackForFailedArtwork() {
+        val colors = PaletteSelection(PalettePreset.EMERALD, PaletteSource.BLOOD_ECLIPSE, "#DD0000")
+            .resolve(true, false, null).scheme.componentColors()
+        compose.setContent {
+            MaterialTheme(colorScheme = colors) {
+                TwoPanelBox(
+                    startContent = { DetailsHero(broken, "", ThemeKeys.COMPACT, 0.dp, {}) { _, _ -> } },
+                    endContent = { DetailsMessage(DetailsEmpty.Episodes, { true }) {} },
+                )
+            }
+        }
+        compose.waitUntil(5000) { failures.get() >= 2 }
+        val left = compose.onNodeWithText("No art").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val right = compose.onNodeWithText("No episodes yet").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(left.right <= right.left)
+        val cover = compose.onNodeWithContentDescription("Open anime artwork").captureToImage().toPixelMap()
+        assertEquals(colors.surfaceVariant, cover[cover.width / 2, cover.height / 2])
+        compose.onNodeWithText("Source:", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun emptyBranchesRefreshAndResetKeepDifferentActions() {
         for (type in FetchType.entries) {
             assertNull(detailsEmpty(type, 3, true, false, false, false))
@@ -226,6 +258,30 @@ class DetailsRenderTest {
         compose.onNodeWithText("Source unavailable").assertIsDisplayed()
         assertEquals(1, resets)
         assertEquals(2, retries)
+    }
+
+    @Test
+    fun missingSourceAndOfflineModeAllowOnlyTheMatchingDownload() {
+        val available = Episode.create().copy(id = 13)
+        val remote = available.copy(id = 14)
+        val state = AnimeViewModel.State.Success(
+            anime,
+            source,
+            false,
+            listOf(
+                EpisodeList.Item(available, Download.State.DOWNLOADED, 100),
+                EpisodeList.Item(remote, Download.State.DOWNLOADING, 99),
+            ),
+            emptyList(),
+            emptySet(),
+            emptySet(),
+        )
+        for (offline in listOf(false, true)) {
+            val options = DetailsOptions(ThemeKeys.COMPACT, offline, available) { true }
+            assertTrue(options.canPlay(state, available))
+            assertTrue(!options.canPlay(state, remote))
+            assertTrue(!options.canPlay(state, available.copy(id = 15)))
+        }
     }
 
     @Test
@@ -315,6 +371,8 @@ class DetailsRenderTest {
             }
         }
         compose.onNodeWithText("Watched").assertExists()
+        compose.onNodeWithText("Missing 2 episodes").assertExists()
+        compose.onNodeWithText("0:03/1:00").assertExists()
         compose.onNodeWithText(filler, substring = true).assertExists()
         compose.onNodeWithContentDescription(bookmark).assertExists()
         compose.onNode(hasStateDescription("Downloaded"), useUnmergedTree = true).assertExists()

@@ -64,6 +64,7 @@ fun EpisodeSettingsDialog(
     // <-- AY
     onSetAsDefault: (applyToExistingAnime: Boolean) -> Unit,
     onResetToDefault: () -> Unit,
+    enhanced: Boolean = false,
 ) {
     var showSetAsDefaultDialog by rememberSaveable { mutableStateOf(false) }
     if (showSetAsDefaultDialog) {
@@ -120,6 +121,7 @@ fun EpisodeSettingsDialog(
                         onFillermarkedFilterChanged = onFillermarkedFilterChanged,
                         // <-- AY
                         scanlatorFilterActive = scanlatorFilterActive,
+                        enhanced = enhanced,
                         onScanlatorFilterClicked = onScanlatorFilterClicked,
                     )
                 }
@@ -161,6 +163,7 @@ private fun ColumnScope.FilterPage(
     // <-- AY
     scanlatorFilterActive: Boolean,
     onScanlatorFilterClicked: (() -> Unit),
+    enhanced: Boolean,
 ) {
     TriStateItem(
         label = stringResource(MR.strings.label_downloaded),
@@ -186,6 +189,7 @@ private fun ColumnScope.FilterPage(
     // <-- AY
     ScanlatorFilterItem(
         active = scanlatorFilterActive,
+        enhanced = enhanced,
         onClick = onScanlatorFilterClicked,
     )
 }
@@ -193,6 +197,7 @@ private fun ColumnScope.FilterPage(
 @Composable
 fun ScanlatorFilterItem(
     active: Boolean,
+    enhanced: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -207,13 +212,13 @@ fun ScanlatorFilterItem(
             imageVector = Icons.Outlined.PeopleAlt,
             contentDescription = null,
             tint = if (active) {
-                MaterialTheme.colorScheme.active
+                if (enhanced) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.active
             } else {
                 LocalContentColor.current
             },
         )
         Text(
-            text = stringResource(MR.strings.scanlator),
+            text = stringResource(MR.strings.scanlator) + if (enhanced && active) " ✓" else "",
             style = MaterialTheme.typography.bodyMedium,
         )
     }
