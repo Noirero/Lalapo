@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
 import java.security.MessageDigest
 
 class ComponentColorsTest {
@@ -57,7 +58,13 @@ class ComponentColorsTest {
                                     val fill = if (sharp) underlay else scheme.pageBackdrop().compositeOver(underlay)
                                     verify(scheme.onBackground, fill)
                                     verify(scheme.onSurface, fill)
-                                    if (!sharp) verify(scheme.onSurfaceVariant, fill)
+                                    verify(scheme.onSurfaceVariant, fill)
+                                    verify(scheme.onBackground.copy(alpha = SECONDARY_ALPHA).compositeOver(fill), fill)
+                                    verify(scheme.onSurface, fill.pressed(scheme.onSurface))
+                                    verify(scheme.primary, fill.pressed(scheme.primary))
+                                    val glass = scheme.surfaceContainer.copy(alpha = 0.70f).compositeOver(fill)
+                                    verify(scheme.onSurfaceVariant, glass)
+                                    verify(scheme.primary, glass.pressed(scheme.primary))
                                     for (panel in listOf(
                                         palette.surfaceGradientStart,
                                         palette.surfaceGradientMiddle,

@@ -26,6 +26,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -95,6 +96,25 @@ class WallpaperStoreTest {
         assertTrue(reopened.state.value.needsRecovery(expected = true))
         assertFalse(reopened.state.value.needsRecovery(expected = false))
         isolated()
+    }
+
+    @Test
+    fun sampledInputAndOversizedProviderAreBounded() {
+        val sampled = prepareWallpaper(encoded(Color.RED, 4200, 480).inputStream(), root)
+        assertEquals(Color.RED, sampled.sharp.getPixel(540, 1204))
+        val oversized = object : InputStream() {
+            var bytes = 0
+            override fun read(): Int = error("Unexpected single-byte read")
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                bytes += length
+                check(bytes <= 33 * 1024 * 1024)
+                return length
+            }
+        }
+        val failure = runCatching { prepareWallpaper(oversized, root) }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertTrue(oversized.bytes in (32 * 1024 * 1024 + 1)..(32 * 1024 * 1024 + 65536))
+        assertTrue(snapshot().isEmpty())
     }
 
     @Test

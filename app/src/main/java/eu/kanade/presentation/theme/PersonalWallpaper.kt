@@ -28,6 +28,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.theme.palette.contrastOn
 import tachiyomi.i18n.animiru.AMMR
+import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 
@@ -61,10 +62,14 @@ internal fun ColorScheme.wallpaperWash(sharp: Boolean): List<Color> {
     val amoled = base == Color.Black
     val minimum = if (sharp) {
         val worst = if (dark) Color.White else Color.Black
-        // Leave room for 8-bit rounding when the GPU composites the wash.
+        // EmptyScreen dims its message. Discover and global search are transparent text buttons.
+        // Check the composed pixels, leaving room for 8-bit rounding.
         val steps = (0..20).firstOrNull { step ->
             val fill = base.copy(alpha = step / 20f).compositeOver(worst)
-            onBackground.contrastOn(fill) >= 4.65f && onSurface.contrastOn(fill) >= 4.65f
+            onBackground.copy(alpha = SECONDARY_ALPHA).compositeOver(fill).contrastOn(fill) >= 4.65f &&
+                onSurface.contrastOn(fill.pressed(onSurface)) >= 4.65f &&
+                onSurfaceVariant.contrastOn(fill) >= 4.65f &&
+                primary.contrastOn(fill.pressed(primary)) >= 4.65f
         }
         (steps ?: 20) / 20f
     } else {

@@ -44,7 +44,9 @@ import eu.kanade.presentation.theme.WallpaperStore
 import eu.kanade.presentation.theme.palette.Intensity
 import eu.kanade.presentation.theme.palette.PaletteSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.animiru.AMMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -192,8 +194,11 @@ internal fun WallpaperEditor(preferences: UiPreferences, source: PaletteSource) 
                 TextButton(onClick = {
                     close()
                     runImport {
-                        if (candidate != null) store.apply(candidate) else store.clear()
-                        preferences.wallpaperExpected.set(candidate != null)
+                        // A confirmed write can finish after this screen leaves composition.
+                        withContext(NonCancellable) {
+                            if (candidate != null) store.apply(candidate) else store.clear()
+                            preferences.wallpaperExpected.set(candidate != null)
+                        }
                     }
                 }) {
                     Text(stringResource(if (deleting) AMMR.strings.wallpaper_remove else MR.strings.action_apply))

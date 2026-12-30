@@ -69,6 +69,7 @@ import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.DesignStyle
 import eu.kanade.domain.ui.model.ModernThemePreset
@@ -88,9 +89,11 @@ import eu.kanade.presentation.theme.WallpaperStore
 import eu.kanade.presentation.theme.asVisualPalette
 import eu.kanade.presentation.theme.forSession
 import eu.kanade.presentation.theme.modernWallpaperResource
+import eu.kanade.presentation.theme.palette.Intensity
 import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
 import eu.kanade.presentation.theme.prepareWallpaper
+import eu.kanade.presentation.theme.rememberWallpaperRevision
 import eu.kanade.presentation.theme.visibleWallpaper
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
@@ -109,6 +112,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.domain.anime.model.AnimeCover
 import tachiyomi.domain.category.model.Category
@@ -179,9 +183,9 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
     @Test
     fun privateSessionMasksPersonalPixelsAndRestoresTheSameLocalRevision() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val root = File(app.noBackupFilesDir, "fixture-$suffix")
+        val root = File(app.noBackupFilesDir, "modern-wallpaper")
         root.mkdirs()
-        val store = WallpaperStore { root }
+        val store = WallpaperStore.get(app)
         val photo = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
         photo.eraseColor(android.graphics.Color.RED)
         val bytes = ByteArrayOutputStream()
@@ -194,11 +198,41 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
             it.relativeTo(root).path to it.readBytes().contentHashCode()
         }
         val before = snapshot()
-        val selection = PaletteSelection(PalettePreset.CUSTOM, PaletteSource.MONOCHROME, "#DD1122", local.seeds)
+        val prefs = UiPreferences(InMemoryPreferenceStore()).apply {
+            designStyle.set(DesignStyle.MODERN)
+            visualId.set(PalettePreset.CUSTOM.id)
+            paletteId.set(PaletteSource.MONOCHROME.id)
+            customAccent.set("#DD1122")
+            wallpaperExpected.set(true)
+            wallpaperSync.set(true)
+            wallpaperIntensity.set(Intensity.VIVID)
+        }
+        fun choices() = with(prefs) {
+            listOf(
+                designStyle.get(),
+                visualId.get(),
+                paletteId.get(),
+                customAccent.get(),
+                wallpaperExpected.get(),
+                wallpaperSync.get(),
+                wallpaperIntensity.get(),
+            )
+        }
+        val initialChoices = choices()
         var active by mutableStateOf(false)
         var offline = ""
         var visibleId: String? = null
         compose.setContent {
+            val revision = rememberWallpaperRevision(prefs, active)
+            val selection = with(prefs) {
+                val selected = PaletteSelection.read(
+                    designStyle.get(),
+                    visualId.get(),
+                    paletteId.get(),
+                    customAccent.get(),
+                )
+                requireNotNull(selected).copy(image = revision?.seeds, intensity = wallpaperIntensity.get())
+            }
             BaseTachiyomiTheme(
                 appTheme = AppTheme.DEFAULT,
                 isAmoled = dark,
@@ -207,7 +241,7 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
                 wallpaperEnabled = true,
                 selection = selection,
                 privateSession = active,
-                wallpaper = local,
+                wallpaper = revision,
             ) {
                 offline = stringResource(MR.strings.label_downloaded_only)
                 visibleId = LocalPersonalWallpaper.current?.id
@@ -240,14 +274,14 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
             assertEquals(hidden.green, hidden.red, 0.01f)
         }
         assertEquals(before, snapshot())
+        assertEquals(initialChoices, choices())
         compose.runOnIdle { active = false }
         compose.onNodeWithText("Private Session active").assertDoesNotExist()
         assertEquals(local.id, visibleId)
         assertEquals(sharp, pixel("sharp"))
         assertEquals(blur, pixel("blur"))
         assertEquals(before, snapshot())
-        assertEquals("#DD1122", selection.accent)
-        assertEquals(PaletteSource.MONOCHROME, selection.source)
+        assertEquals(initialChoices, choices())
     }
 
     @Test
