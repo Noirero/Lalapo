@@ -35,15 +35,25 @@ class PreferenceRestorer(
         backupCategories: List<BackupCategory>?,
         strict: Boolean = false,
     ) {
+        restoreAppValues(preferences, backupCategories, strict)
+        LibraryUpdateJob.setupTask(context)
+        BackupCreateJob.setupTask(context)
+    }
+
+    internal suspend fun restoreAppValues(
+        preferences: List<BackupPreference>,
+        backupCategories: List<BackupCategory>?,
+        strict: Boolean,
+    ) {
         restorePreferences(
-            preferences.filterNot { it.key in SyncPreferences.deviceLocalKeys },
+            restoreThemeChoices(
+                preferences.filterNot { it.key in SyncPreferences.deviceLocalKeys },
+                preferenceStore.getAll(),
+            ),
             preferenceStore,
             backupCategories,
             strict,
         )
-
-        LibraryUpdateJob.setupTask(context)
-        BackupCreateJob.setupTask(context)
     }
 
     suspend fun restoreSource(preferences: List<BackupSourcePreferences>, strict: Boolean = false) {

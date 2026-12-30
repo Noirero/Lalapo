@@ -10,7 +10,10 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.RippleConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -39,7 +42,9 @@ import eu.kanade.presentation.theme.colorscheme.TidalWaveColorScheme
 import eu.kanade.presentation.theme.colorscheme.TokyoNightColorScheme
 import eu.kanade.presentation.theme.colorscheme.YinYangColorScheme
 import eu.kanade.presentation.theme.colorscheme.YotsubaColorScheme
+import eu.kanade.presentation.theme.palette.PaletteSource
 import mihon.app.di.appGraph
+import tachiyomi.presentation.core.util.collectAsState
 
 @Composable
 fun TachiyomiTheme(
@@ -52,11 +57,23 @@ fun TachiyomiTheme(
 ) {
     val context = LocalContext.current
     val uiPreferences = remember { context.appGraph.uiPreferences }
+    val style = designStyle ?: uiPreferences.designStyle.collectAsState().value
+    // Explicit preview parameters are isolated from the active palette, including old Modern previews.
+    val selection = if (designStyle == null && modernThemePreset == null && style == DesignStyle.MODERN) {
+        val visual by uiPreferences.visualId.collectAsState()
+        val source by uiPreferences.paletteId.collectAsState()
+        val accent by uiPreferences.customAccent.collectAsState()
+        PaletteSelection.read(style, visual, source, accent)
+    } else {
+        null
+    }
     BaseTachiyomiTheme(
-        appTheme = appTheme ?: uiPreferences.appTheme.get(),
-        isAmoled = amoled ?: uiPreferences.themeDarkAmoled.get(),
-        designStyle = designStyle ?: uiPreferences.designStyle.get(),
-        modernThemePreset = modernThemePreset ?: uiPreferences.modernThemePreset.get(),
+        appTheme = appTheme ?: uiPreferences.appTheme.collectAsState().value,
+        isAmoled = amoled ?: uiPreferences.themeDarkAmoled.collectAsState().value,
+        designStyle = style,
+        modernThemePreset = selection?.preset?.artworkPreset ?: modernThemePreset
+            ?: uiPreferences.modernThemePreset.collectAsState().value,
+        selection = selection,
         wallpaperEnabled = wallpaperEnabled,
         content = content,
     )
@@ -78,45 +95,51 @@ private fun BaseTachiyomiTheme(
     designStyle: DesignStyle,
     modernThemePreset: ModernThemePreset,
     wallpaperEnabled: Boolean,
+    selection: PaletteSelection? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
-    val customColors = if (designStyle == DesignStyle.MODERN && modernThemePreset == ModernThemePreset.CUSTOM) {
+    val resolved = remember(context, selection, isDark, isAmoled) {
+        val dynamic = if (selection?.source == PaletteSource.EXPRESSIVE) context.expressiveColors(isDark) else null
+        selection?.resolve(isDark, isAmoled, dynamic)
+    }
+    val customColors = if (selection == null && designStyle == DesignStyle.MODERN &&
+        modernThemePreset == ModernThemePreset.CUSTOM
+    ) {
         val preferences = remember(context) { context.appGraph.uiPreferences }
-        remember(
-            preferences.modernCustomPrimary.get(),
-            preferences.modernCustomSecondaryOverride.get(),
-            preferences.modernCustomTertiaryOverride.get(),
-        ) {
-            ModernCustomColors.fromStored(
-                preferences.modernCustomPrimary.get(),
-                preferences.modernCustomSecondaryOverride.get(),
-                preferences.modernCustomTertiaryOverride.get(),
-            )
+        val primary by preferences.modernCustomPrimary.collectAsState()
+        val secondary by preferences.modernCustomSecondaryOverride.collectAsState()
+        val tertiary by preferences.modernCustomTertiaryOverride.collectAsState()
+        remember(primary, secondary, tertiary) {
+            ModernCustomColors.fromStored(primary, secondary, tertiary)
         }
     } else {
         null
     }
-    val colorScheme = remember(context, appTheme, isDark, isAmoled, designStyle, modernThemePreset, customColors) {
-        resolveDesignStyleColorScheme(
-            designStyle = designStyle,
-            modernThemePreset = modernThemePreset,
-            isDark = isDark,
-            isAmoled = isAmoled,
-            customColors = customColors,
-            classicResolver = {
-                getThemeColorScheme(
-                    context = context,
-                    appTheme = appTheme,
+    val colorScheme =
+        resolved?.scheme
+            ?: remember(context, appTheme, isDark, isAmoled, designStyle, modernThemePreset, customColors) {
+                resolveDesignStyleColorScheme(
+                    designStyle = designStyle,
+                    modernThemePreset = modernThemePreset,
                     isDark = isDark,
                     isAmoled = isAmoled,
+                    customColors = customColors,
+                    classicResolver = {
+                        getThemeColorScheme(
+                            context = context,
+                            appTheme = appTheme,
+                            isDark = isDark,
+                            isAmoled = isAmoled,
+                        )
+                    },
                 )
-            },
-        )
-    }
-    val modernDefinition = remember(designStyle, modernThemePreset, customColors) {
-        if (designStyle == DesignStyle.MODERN) {
+            }
+    val modernDefinition = remember(designStyle, modernThemePreset, customColors, selection) {
+        if (selection != null) {
+            ModernThemeDefinitions.find(modernThemePreset)
+        } else if (designStyle == DesignStyle.MODERN) {
             if (modernThemePreset == ModernThemePreset.CUSTOM) {
                 ModernThemeDefinitions.custom(requireNotNull(customColors))
             } else {
@@ -128,8 +151,8 @@ private fun BaseTachiyomiTheme(
             null
         }
     }
-    val modernVisualPalette = remember(colorScheme, modernDefinition, isDark, isAmoled) {
-        resolveModernVisualPalette(
+    val modernVisualPalette = remember(colorScheme, modernDefinition, isDark, isAmoled, resolved) {
+        resolved?.effects?.asVisualPalette(isDark) ?: resolveModernVisualPalette(
             colorScheme = colorScheme,
             enabled = modernDefinition != null,
             definition = modernDefinition,
@@ -148,18 +171,24 @@ private fun BaseTachiyomiTheme(
         )
     }
 
+    // Keep the navigator and onboarding step alive when switching into or out of a wallpaper.
+    val latestContent by rememberUpdatedState(content)
+    val themedContent = remember { movableContentOf { latestContent() } }
     CompositionLocalProvider(
         LocalModernVisualPalette provides modernVisualPalette,
-        LocalModernArtworkIdentity provides modernDefinition?.artworkIdentity,
+        LocalModernArtworkIdentity provides (
+            modernDefinition?.artworkIdentity
+                ?: ModernArtworkIdentity.CUSTOM_WAVES.takeIf { selection != null }
+            ),
     ) {
         MaterialExpressiveTheme(colorScheme = presentationColorScheme) {
             if (builtInWallpaperEnabled) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     ModernGlobalBackground(modifier = Modifier.fillMaxSize())
-                    content()
+                    themedContent()
                 }
             } else {
-                content()
+                themedContent()
             }
         }
     }

@@ -1,0 +1,64 @@
+package eu.kanade.presentation.theme
+
+import android.content.Context
+import android.os.Build
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import eu.kanade.domain.ui.model.DesignStyle
+import eu.kanade.domain.ui.model.ModernThemePreset
+import eu.kanade.presentation.theme.palette.CustomPalette
+import eu.kanade.presentation.theme.palette.PaletteEffects
+import eu.kanade.presentation.theme.palette.PalettePreset
+import eu.kanade.presentation.theme.palette.PaletteSource
+import eu.kanade.presentation.theme.palette.resolvePalette
+import eu.kanade.tachiyomi.util.system.DeviceUtil
+import eu.kanade.tachiyomi.util.system.isDynamicColorAvailable
+
+internal fun Context.expressiveColors(dark: Boolean): ColorScheme? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !DeviceUtil.isDynamicColorAvailable) return null
+    return if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+}
+
+internal val PalettePreset.artworkPreset get() = ModernThemePreset.valueOf(name)
+
+/** A visual ID opts in. A palette or accent alone can never switch an existing installation. */
+internal data class PaletteSelection(val preset: PalettePreset, val source: PaletteSource, val accent: String) {
+    fun resolve(dark: Boolean, amoled: Boolean, dynamic: ColorScheme?) = resolvePalette(
+        style = DesignStyle.MODERN,
+        preset = preset,
+        source = source,
+        dark = dark,
+        amoled = amoled,
+        custom = CustomPalette(manual = accent),
+        expressive = dynamic,
+        legacy = { error("A selected preset always resolves a Modern palette") },
+    )
+
+    companion object {
+        fun read(style: DesignStyle, visualId: String, paletteId: String, accent: String): PaletteSelection? {
+            if (style != DesignStyle.MODERN) return null
+            val preset = PalettePreset.fromId(visualId) ?: return null
+            return PaletteSelection(preset, PaletteSource.fromId(paletteId), accent)
+        }
+    }
+}
+
+internal fun PaletteEffects.asVisualPalette(dark: Boolean) = ModernVisualPalette(
+    isModern = true,
+    backgroundGradientStart = backgroundGradientStart,
+    backgroundGradientMiddle = backgroundGradientMiddle,
+    backgroundGradientEnd = backgroundGradientEnd,
+    surfaceGradientStart = surfaceGradientStart,
+    surfaceGradientMiddle = surfaceGradientMiddle,
+    surfaceGradientEnd = surfaceGradientEnd,
+    accentGradientStart = accentGradientStart,
+    accentGradientMiddle = accentGradientMiddle,
+    accentGradientEnd = accentGradientEnd,
+    activeGradientStart = activeGradientStart,
+    activeGradientEnd = activeGradientEnd,
+    borderHighlight = borderHighlight,
+    glow = glow,
+    accentGradientContentColor = onButton,
+    glassSurfaceAlpha = if (dark) 0.92f else 0.84f,
+)

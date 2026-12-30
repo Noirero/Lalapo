@@ -16,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +39,12 @@ import eu.kanade.presentation.theme.customColorHex
 import eu.kanade.presentation.theme.customFromHsv
 import eu.kanade.presentation.theme.customHexColor
 import eu.kanade.presentation.theme.customToHsv
+import eu.kanade.presentation.theme.normalizeCustomHex
+import eu.kanade.presentation.theme.palette.ink
 import tachiyomi.core.common.preference.Preference
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.animiru.AMMR
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 
 /**
@@ -58,6 +65,47 @@ internal fun applyCustomColorDraft(
 }
 
 @Composable
+internal fun AccentEditor(accent: String, onApply: (String) -> Unit) {
+    var draft by rememberSaveable(accent) { mutableStateOf<String?>(null) }
+    Button(
+        onClick = { draft = accent },
+        modifier = Modifier.padding(horizontal = PrefsHorizontalPadding, vertical = 8.dp).heightIn(min = 48.dp),
+    ) {
+        Text(stringResource(AMMR.strings.theme_accent) + " · " + accent)
+    }
+    val input = draft ?: return
+    val normalized = normalizeCustomHex(input)
+    val surface = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
+    val ink = surface.ink(MaterialTheme.colorScheme.onSurface)
+    AlertDialog(
+        onDismissRequest = { draft = null },
+        containerColor = surface,
+        titleContentColor = ink,
+        textContentColor = ink,
+        title = { Text(stringResource(AMMR.strings.theme_accent)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val color = customHexColor(input) ?: MaterialTheme.colorScheme.primary
+                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(color, MaterialTheme.shapes.medium))
+                CustomHexHsvField(input, { draft = it }, color)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = normalized != null,
+                onClick = {
+                    normalized?.let(onApply)
+                    draft = null
+                },
+            ) { Text(stringResource(MR.strings.action_apply), color = ink) }
+        },
+        dismissButton = {
+            TextButton(onClick = { draft = null }) { Text(stringResource(MR.strings.action_cancel), color = ink) }
+        },
+    )
+}
+
+@Composable
 internal fun CustomModernColorEditor(
     uiPreferences: UiPreferences,
     onApplied: () -> Unit,
@@ -72,11 +120,12 @@ internal fun CustomModernColorEditor(
             ModernCustomColors.fromStored(primary, secondary, tertiary)
         }
         Text(
-            text = "Primary: ${customColorHex(resolved.primary)} · Secondary/Tertiary: AUTO or override",
+            text = "Primary: ${customColorHex(resolved.primary)} · Secondary: ${secondary.ifBlank { "AUTO" }} · " +
+                "Tertiary: ${tertiary.ifBlank { "AUTO" }}",
             style = MaterialTheme.typography.bodySmall,
         )
         Button(onClick = { editing = true }) {
-            Text("Customize colors")
+            Text(stringResource(AMMR.strings.theme_edit_previous))
         }
     }
 
@@ -132,18 +181,21 @@ private fun CustomModernColorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Custom Modern colors") },
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+        title = { Text(stringResource(AMMR.strings.theme_edit_previous)) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Choose Primary; Secondary and Tertiary are generated automatically.")
+                Text(stringResource(AMMR.strings.theme_auto))
                 TextButton(onClick = { role = ColorRole.PRIMARY }) {
                     Text("Primary: ${draft.primary}")
                 }
                 TextButton(onClick = { advanced = !advanced }) {
-                    Text(if (advanced) "Hide advanced colors" else "Advanced · Secondary / Tertiary")
+                    Text(
+                        stringResource(if (advanced) AMMR.strings.theme_hide_advanced else AMMR.strings.theme_advanced),
+                    )
                 }
                 if (advanced) {
                     ColorOverrideRow(
@@ -180,7 +232,14 @@ private fun CustomModernColorDialog(
                         },
                     )
                 }
-                Text("Editing: ${role.name.lowercase().replaceFirstChar { it.uppercase() }}")
+                Text(
+                    stringResource(
+                        AMMR.strings.theme_editing,
+                        role.name.lowercase().replaceFirstChar {
+                            it.uppercase()
+                        },
+                    ),
+                )
                 CustomHexHsvField(
                     value = editText,
                     onChange = onColorChange,
@@ -202,10 +261,10 @@ private fun CustomModernColorDialog(
                 enabled = draft.isValid,
                 onClick = { onApply(draft) },
             ) {
-                Text("Apply")
+                Text(stringResource(MR.strings.action_apply))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
     )
 }
 
@@ -235,14 +294,23 @@ private fun CustomHexHsvField(
 ) {
     val parsed = customHexColor(value)
     val hsv = customToHsv(parsed ?: fallback)
+    val surface = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
+    val label = surface.ink(MaterialTheme.colorScheme.onSurface)
+    val error = surface.ink(MaterialTheme.colorScheme.error)
     OutlinedTextField(
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedLabelColor = label,
+            unfocusedLabelColor = label,
+            errorLabelColor = error,
+            errorSupportingTextColor = error,
+        ),
         value = value,
         onValueChange = onChange,
         label = { Text("HEX (#RRGGBB)") },
         singleLine = true,
         isError = parsed == null,
         supportingText = if (parsed == null) {
-            { Text("Enter 6 hexadecimal digits; alpha is not supported") }
+            { Text(stringResource(AMMR.strings.theme_hex_error)) }
         } else {
             null
         },
@@ -251,11 +319,11 @@ private fun CustomHexHsvField(
     fun modify(h: Float = hsv.hue, s: Float = hsv.saturation, v: Float = hsv.value) {
         onChange(customColorHex(customFromHsv(CustomHsv(h, s, v))))
     }
-    Text("Hue")
+    Text(stringResource(AMMR.strings.theme_hue))
     Slider(value = hsv.hue, valueRange = 0f..359.9f, onValueChange = { modify(h = it) })
-    Text("Saturation")
+    Text(stringResource(AMMR.strings.theme_saturation))
     Slider(value = hsv.saturation, onValueChange = { modify(s = it) })
-    Text("Value")
+    Text(stringResource(AMMR.strings.theme_value))
     Slider(value = hsv.value, onValueChange = { modify(v = it) })
 }
 

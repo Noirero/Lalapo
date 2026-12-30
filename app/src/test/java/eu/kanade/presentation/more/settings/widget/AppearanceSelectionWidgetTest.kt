@@ -19,7 +19,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreferen
 class AppearanceSelectionWidgetTest {
 
     @Test
-    fun `fresh style defaults Classic and shared AMOLED does not change selections`() {
+    fun `pre-migration fallback is Classic and shared AMOLED does not change selections`() {
         val style = InMemoryPreference<DesignStyle>("pref_design_style", null, DesignStyle.CLASSIC)
         val mode = InMemoryPreference<ThemeMode>("pref_theme_mode_key", null, ThemeMode.SYSTEM)
         val amoled = InMemoryPreference("pref_theme_dark_amoled_key", false, false)
