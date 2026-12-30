@@ -3,6 +3,9 @@ package eu.kanade.presentation.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import eu.kanade.domain.ui.model.DesignStyle
+import eu.kanade.domain.ui.model.ModernThemePreset
+import eu.kanade.presentation.theme.colorscheme.BaseColorScheme
 import eu.kanade.presentation.theme.colorscheme.CatppuccinColorScheme
 import eu.kanade.presentation.theme.colorscheme.CloudflareColorScheme
 import eu.kanade.presentation.theme.colorscheme.CottoncandyColorScheme
@@ -28,6 +31,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.security.MessageDigest
 
 class ModernVisualPaletteTest {
 
@@ -153,31 +157,81 @@ class ModernVisualPaletteTest {
         outlineVariant,
     )
 
-    private fun staticColorSchemes(): List<ColorScheme> {
-        val schemes = listOf(
-            TachiyomiColorScheme,
-            CatppuccinColorScheme,
-            CloudflareColorScheme,
-            CottoncandyColorScheme,
-            DoomColorScheme,
-            GreenAppleColorScheme,
-            LavenderColorScheme,
-            MatrixColorScheme,
-            MidnightDuskColorScheme,
-            MochaColorScheme,
-            MonochromeColorScheme,
-            NordColorScheme,
-            SapphireColorScheme,
-            StrawberryColorScheme,
-            TakoColorScheme,
-            TealTurqoiseColorScheme,
-            TidalWaveColorScheme,
-            TokyoNightColorScheme,
-            YinYangColorScheme,
-            YotsubaColorScheme,
-        )
+    private fun staticColorSchemes() = classicThemes().flatMap { listOf(it.lightScheme, it.darkScheme) }
 
-        return schemes.flatMap { listOf(it.lightScheme, it.darkScheme) }
+    private fun classicThemes(): List<BaseColorScheme> = listOf(
+        TachiyomiColorScheme,
+        CatppuccinColorScheme,
+        CloudflareColorScheme,
+        CottoncandyColorScheme,
+        DoomColorScheme,
+        GreenAppleColorScheme,
+        LavenderColorScheme,
+        MatrixColorScheme,
+        MidnightDuskColorScheme,
+        MochaColorScheme,
+        MonochromeColorScheme,
+        NordColorScheme,
+        SapphireColorScheme,
+        StrawberryColorScheme,
+        TakoColorScheme,
+        TealTurqoiseColorScheme,
+        TidalWaveColorScheme,
+        TokyoNightColorScheme,
+        YinYangColorScheme,
+        YotsubaColorScheme,
+    )
+
+    // Packed Color values from beta 5262efe2. Include every Material role, even the unused fixed roles.
+    @Test
+    fun `existing resolver outputs stay identical in light dark and amoled`() {
+        val classic = MessageDigest.getInstance("SHA-256")
+        val modern = MessageDigest.getInstance("SHA-256")
+        val monet = MonetCompatColorScheme(Color(0xFF6750A4))
+        val custom = ModernCustomColors.fromStored("#512716", "#278D41", "#A37218")
+        for ((dark, amoled) in listOf(false to false, true to false, true to true)) {
+            // The three deprecated keys use the same default callback in TachiyomiTheme.
+            for (theme in classicThemes() + monet + List(3) { TachiyomiColorScheme }) {
+                val expected = theme.getColorScheme(dark, amoled, theme !== monet)
+                val actual =
+                    resolveDesignStyleColorScheme(DesignStyle.CLASSIC, ModernThemePreset.LALAPO, dark, amoled) {
+                        expected
+                    }
+                assertTrue(actual === expected)
+                classic.record(actual, ModernVisualPalette.Standard)
+            }
+            for (preset in ModernThemePreset.entries) {
+                val scheme = resolveDesignStyleColorScheme(DesignStyle.MODERN, preset, dark, amoled, custom) {
+                    error("Unexpected Classic lookup")
+                }
+                val definition = ModernThemeDefinitions.find(preset) ?: ModernThemeDefinitions.custom(custom)
+                modern.record(scheme, resolveModernVisualPalette(scheme, true, definition, amoled))
+            }
+        }
+        assertEquals("6d3b8c6d387d4d1aec8ae572c467ddaf0aafc8e5402cb54be5e5e0d03fba7ddd", classic.digest().toHexString())
+        assertEquals("f3e5e84af729072ffd354722a5225d12352032c407a5d72709391dbbe66b330b", modern.digest().toHexString())
+    }
+
+    private fun MessageDigest.record(scheme: ColorScheme, visual: ModernVisualPalette) {
+        val roles = with(scheme) {
+            authoritySnapshot() + listOf(
+                surfaceDim, surfaceBright, inversePrimary, inverseSurface, inverseOnSurface,
+                error, onError, errorContainer, onErrorContainer, surfaceTint, scrim,
+                primaryFixed, primaryFixedDim, onPrimaryFixed, onPrimaryFixedVariant,
+                secondaryFixed, secondaryFixedDim, onSecondaryFixed, onSecondaryFixedVariant,
+                tertiaryFixed, tertiaryFixedDim, onTertiaryFixed, onTertiaryFixedVariant,
+            )
+        }
+        val stops = with(visual) {
+            listOf(
+                backgroundGradientStart, backgroundGradientMiddle, backgroundGradientEnd,
+                surfaceGradientStart, surfaceGradientMiddle, surfaceGradientEnd,
+                accentGradientStart, accentGradientMiddle, accentGradientEnd,
+                activeGradientStart, activeGradientEnd, borderHighlight, glow, accentGradientContentColor,
+            )
+        }
+        (roles + stops).forEach { update(it.value.toHexString().toByteArray()) }
+        update(visual.glassSurfaceAlpha.toBits().toHexString().toByteArray())
     }
 
     private fun assertReadableGradients(
