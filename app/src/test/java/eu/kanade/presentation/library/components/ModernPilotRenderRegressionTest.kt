@@ -69,26 +69,34 @@ import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
+import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.DesignStyle
+import eu.kanade.domain.ui.model.ModernThemePreset
 import eu.kanade.presentation.browse.GlobalSearchScope
 import eu.kanade.presentation.browse.components.GlobalSearchToolbar
 import eu.kanade.presentation.components.AppStateBanners
 import eu.kanade.presentation.components.TabbedDialog
+import eu.kanade.presentation.theme.BaseTachiyomiTheme
 import eu.kanade.presentation.theme.LocalModernArtworkIdentity
 import eu.kanade.presentation.theme.LocalModernVisualPalette
+import eu.kanade.presentation.theme.LocalPersonalWallpaper
 import eu.kanade.presentation.theme.ModernArtworkIdentity
+import eu.kanade.presentation.theme.ModernSharpWallpaper
 import eu.kanade.presentation.theme.PaletteSelection
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import eu.kanade.presentation.theme.WallpaperStore
 import eu.kanade.presentation.theme.asVisualPalette
 import eu.kanade.presentation.theme.forSession
 import eu.kanade.presentation.theme.modernWallpaperResource
 import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
+import eu.kanade.presentation.theme.prepareWallpaper
 import eu.kanade.presentation.theme.visibleWallpaper
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.ui.browse.source.browse.SourceFilterDialog
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -108,6 +116,8 @@ import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.TriStateItem
 import tachiyomi.presentation.core.i18n.stringResource
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -164,6 +174,80 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
     fun releaseFixture() {
         SingletonImageLoader.reset()
         imageLoader.shutdown()
+    }
+
+    @Test
+    fun privateSessionMasksPersonalPixelsAndRestoresTheSameLocalRevision() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val root = File(app.noBackupFilesDir, "fixture-$suffix")
+        root.mkdirs()
+        val store = WallpaperStore { root }
+        val photo = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+        photo.eraseColor(android.graphics.Color.RED)
+        val bytes = ByteArrayOutputStream()
+        check(photo.compress(Bitmap.CompressFormat.PNG, 100, bytes))
+        runBlocking {
+            store.apply(prepareWallpaper(bytes.toByteArray().inputStream(), root))
+        }
+        val local = requireNotNull(store.state.value.revision)
+        fun snapshot() = root.walkTopDown().filter { it.isFile }.associate {
+            it.relativeTo(root).path to it.readBytes().contentHashCode()
+        }
+        val before = snapshot()
+        val selection = PaletteSelection(PalettePreset.CUSTOM, PaletteSource.MONOCHROME, "#DD1122", local.seeds)
+        var active by mutableStateOf(false)
+        var offline = ""
+        var visibleId: String? = null
+        compose.setContent {
+            BaseTachiyomiTheme(
+                appTheme = AppTheme.DEFAULT,
+                isAmoled = dark,
+                designStyle = DesignStyle.MODERN,
+                modernThemePreset = ModernThemePreset.CUSTOM,
+                wallpaperEnabled = true,
+                selection = selection,
+                privateSession = active,
+                wallpaper = local,
+            ) {
+                offline = stringResource(MR.strings.label_downloaded_only)
+                visibleId = LocalPersonalWallpaper.current?.id
+                Column {
+                    AppStateBanners(downloadedOnlyMode = true, incognitoMode = active, indexing = false)
+                    Box(Modifier.fillMaxWidth().height(96.dp).testTag("blur"))
+                    Box(
+                        Modifier.fillMaxWidth().height(
+                            96.dp,
+                        ).testTag("sharp").background(MaterialTheme.colorScheme.surface),
+                    ) {
+                        ModernSharpWallpaper()
+                    }
+                }
+            }
+        }
+        fun pixel(tag: String): Color {
+            val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 2]
+        }
+        val sharp = pixel("sharp")
+        val blur = pixel("blur")
+        assertTrue(sharp.red > sharp.green && blur.red > blur.green)
+        compose.runOnIdle { active = true }
+        compose.onNodeWithText("Private Session active").assertIsDisplayed()
+        compose.onNodeWithText(offline).assertIsDisplayed()
+        assertEquals(null, visibleId)
+        for (tag in listOf("blur", "sharp")) {
+            val hidden = pixel(tag)
+            assertEquals(hidden.green, hidden.red, 0.01f)
+        }
+        assertEquals(before, snapshot())
+        compose.runOnIdle { active = false }
+        compose.onNodeWithText("Private Session active").assertDoesNotExist()
+        assertEquals(local.id, visibleId)
+        assertEquals(sharp, pixel("sharp"))
+        assertEquals(blur, pixel("blur"))
+        assertEquals(before, snapshot())
+        assertEquals("#DD1122", selection.accent)
+        assertEquals(PaletteSource.MONOCHROME, selection.source)
     }
 
     @Test

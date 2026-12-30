@@ -385,4 +385,19 @@
     <string name="theme_saturation">Saturation</string>
     <string name="theme_value">Brightness</string>
     <string name="am_private_session_banner">Private Session active</string>
+    <string name="wallpaper_title">App background</string>
+    <string name="wallpaper_local">Your image stays on this device. Backups include your color settings only. After restoring on another device, choose the image again.</string>
+    <string name="wallpaper_private">Your background is hidden during Private Session.</string>
+    <string name="wallpaper_reselect">The local background is missing or damaged. Choose the image again in Appearance → Theme → Custom.</string>
+    <string name="wallpaper_error">Could not update the background. Check storage space and try an opaque, non-panoramic image under 32 MB.</string>
+    <string name="wallpaper_pick">Choose image</string>
+    <string name="wallpaper_replace">Replace image</string>
+    <string name="wallpaper_remove">Remove background</string>
+    <string name="wallpaper_confirm_remove">Remove the background from this app? The original image and your color settings will stay intact.</string>
+    <string name="wallpaper_preview">Preview center crop</string>
+    <string name="wallpaper_colors">Use colors from background</string>
+    <string name="wallpaper_priority">The selected palette takes priority. Choose Match theme to use the image colors.</string>
+    <string name="wallpaper_soft">Soft</string>
+    <string name="wallpaper_balanced">Balanced</string>
+    <string name="wallpaper_vivid">Vivid</string>
 </resources>

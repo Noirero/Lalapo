@@ -36,4 +36,19 @@
     <string name="theme_saturation">Saturasi</string>
     <string name="theme_value">Kecerahan</string>
     <string name="am_private_session_banner">Private Session aktif</string>
+    <string name="wallpaper_title">Latar aplikasi</string>
+    <string name="wallpaper_local">Gambar hanya disimpan di perangkat ini. Cadangan hanya memuat pengaturan warna. Setelah memulihkan cadangan di perangkat lain, pilih ulang gambarnya.</string>
+    <string name="wallpaper_private">Latar pribadi disembunyikan selama Private Session.</string>
+    <string name="wallpaper_reselect">Gambar latar hilang atau rusak. Pilih ulang gambar di Tampilan → Tema → Custom.</string>
+    <string name="wallpaper_error">Latar gagal diperbarui. Periksa ruang penyimpanan dan coba gambar di bawah 32 MB yang tidak transparan atau terlalu lebar.</string>
+    <string name="wallpaper_pick">Pilih gambar</string>
+    <string name="wallpaper_replace">Ganti gambar</string>
+    <string name="wallpaper_remove">Hapus latar</string>
+    <string name="wallpaper_confirm_remove">Hapus latar dari aplikasi ini? Gambar asli dan pengaturan warna tetap tersimpan.</string>
+    <string name="wallpaper_preview">Pratinjau potongan tengah</string>
+    <string name="wallpaper_colors">Gunakan warna dari latar</string>
+    <string name="wallpaper_priority">Palet pilihanmu diutamakan. Pilih Ikuti tema untuk memakai warna gambar.</string>
+    <string name="wallpaper_soft">Soft</string>
+    <string name="wallpaper_balanced">Seimbang</string>
+    <string name="wallpaper_vivid">Vivid</string>
 </resources>

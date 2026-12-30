@@ -5,6 +5,7 @@ import eu.kanade.domain.ui.model.DesignStyle
 import eu.kanade.domain.ui.model.ModernThemePreset
 import eu.kanade.domain.ui.model.ThemeMode
 import eu.kanade.presentation.theme.normalizeCustomHex
+import eu.kanade.presentation.theme.palette.Intensity
 import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
 import tachiyomi.core.common.preference.Preference
@@ -23,10 +24,16 @@ internal object ThemeKeys {
     const val VISUAL = "pref_modern_visual_id"
     const val PALETTE = "pref_modern_palette_id"
     const val ACCENT = "pref_modern_accent"
+    const val WALLPAPER_EXPECTED = "pref_modern_wallpaper_expected"
+    const val WALLPAPER_SYNC = "pref_modern_wallpaper_sync"
+    const val WALLPAPER_INTENSITY = "pref_modern_wallpaper_intensity"
     const val PREVIOUS = "previous"
     val initialDefault = Preference.appStateKey("initial_modern_default")
 
-    val all = setOf(MODE, CLASSIC, AMOLED, STYLE, LEGACY, PRESET, PRIMARY, SECONDARY, TERTIARY, VISUAL, PALETTE, ACCENT)
+    val all = setOf(
+        MODE, CLASSIC, AMOLED, STYLE, LEGACY, PRESET, PRIMARY, SECONDARY, TERTIARY, VISUAL, PALETTE, ACCENT,
+        WALLPAPER_EXPECTED, WALLPAPER_SYNC, WALLPAPER_INTENSITY,
+    )
 
     fun initialTheme(values: Map<String, *>, installed: Long, updated: Long): Map<String, String> {
         if (installed <= 0 || installed != updated ||
@@ -47,7 +54,8 @@ internal object ThemeKeys {
         PALETTE -> PaletteSource.entries.any { it.id == value }
         PRIMARY, ACCENT -> value is String && normalizeCustomHex(value) != null
         SECONDARY, TERTIARY -> value == "" || (value is String && normalizeCustomHex(value) != null)
-        AMOLED, LEGACY -> value is Boolean
+        WALLPAPER_INTENSITY -> Intensity.entries.any { it.name == value }
+        AMOLED, LEGACY, WALLPAPER_EXPECTED, WALLPAPER_SYNC -> value is Boolean
         else -> false
     }
 }

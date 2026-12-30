@@ -51,6 +51,26 @@ class ThemePreferencesTest {
     }
 
     @Test
+    fun `wallpaper backup carries choices and reselect hint but cannot remove a local revision`() {
+        val choices = mapOf(
+            ThemeKeys.VISUAL to "modern.custom",
+            ThemeKeys.ACCENT to "#DD1122",
+            ThemeKeys.PALETTE to "palette.monochrome",
+            ThemeKeys.WALLPAPER_EXPECTED to true,
+            ThemeKeys.WALLPAPER_SYNC to false,
+            ThemeKeys.WALLPAPER_INTENSITY to "VIVID",
+        )
+        val backup = export(choices)
+        assertEquals(choices, values(backup))
+        val restored = values(restoreThemeChoices(backup, emptyMap<String, Any>()))
+        assertEquals(choices, restored)
+        val withoutImage = export(mapOf(ThemeKeys.WALLPAPER_EXPECTED to false))
+        assertTrue(restoreThemeChoices(withoutImage, choices).isEmpty())
+        val invalid = export(mapOf(ThemeKeys.WALLPAPER_INTENSITY to "future", ThemeKeys.WALLPAPER_SYNC to "false"))
+        assertTrue(restoreThemeChoices(invalid, choices).isEmpty())
+    }
+
+    @Test
     fun `new export preserves every old string and boolean for older readers and restores both sets`() = runTest {
         val both = previous + mapOf(
             ThemeKeys.VISUAL to "modern.custom",

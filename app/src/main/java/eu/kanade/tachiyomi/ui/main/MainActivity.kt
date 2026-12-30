@@ -69,6 +69,7 @@ import eu.kanade.presentation.components.IndexingBannerBackgroundColor
 import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.theme.LocalModernVisualPalette
+import eu.kanade.presentation.theme.LocalPersonalWallpaper
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.DefaultNavigatorScreenTransition
 import eu.kanade.tachiyomi.BuildConfig
@@ -177,7 +178,7 @@ class MainActivity : BaseActivity() {
         }
 
         val session = mutableStateOf(getIncognitoState.await(null))
-        setComposeContent(privateSession = session) {
+        setComposeContent(privateSession = session, allowPersonalWallpaper = true) {
             val context = LocalContext.current
 
             var incognito by session
@@ -226,6 +227,11 @@ class MainActivity : BaseActivity() {
 
                 val scaffoldInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
                 Scaffold(
+                    containerColor = if (LocalPersonalWallpaper.current != null) {
+                        androidx.compose.ui.graphics.Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.background
+                    },
                     topBar = {
                         AppStateBanners(
                             downloadedOnlyMode = downloadOnly,

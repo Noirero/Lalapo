@@ -6,8 +6,10 @@ import android.content.res.Configuration
 import androidx.compose.material3.ColorScheme
 import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.presentation.theme.PaletteSelection
+import eu.kanade.presentation.theme.WallpaperStore
 import eu.kanade.presentation.theme.componentColors
 import eu.kanade.presentation.theme.expressiveColors
+import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
 import eu.kanade.tachiyomi.R
 import mihon.app.di.appGraph
@@ -23,7 +25,15 @@ internal fun Context.currentComponentScheme(): ColorScheme? {
     ) ?: return null
     val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     val dynamic = if (selection.source == PaletteSource.EXPRESSIVE) expressiveColors(dark) else null
-    return selection.resolve(dark, preferences.themeDarkAmoled.get(), dynamic).scheme.componentColors()
+    val active = if (selection.preset == PalettePreset.CUSTOM && preferences.wallpaperSync.get()) {
+        selection.copy(
+            image = WallpaperStore.get(this).state.value.revision?.seeds,
+            intensity = preferences.wallpaperIntensity.get(),
+        )
+    } else {
+        selection
+    }
+    return active.resolve(dark, preferences.themeDarkAmoled.get(), dynamic).scheme.componentColors()
 }
 
 interface ThemingDelegate {
