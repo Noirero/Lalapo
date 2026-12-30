@@ -68,7 +68,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
-import tachiyomi.core.common.preference.InMemoryPreferenceStore
+import tachiyomi.core.common.preference.AndroidPreferenceStore
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
 import tachiyomi.domain.library.model.LibraryDisplayMode
@@ -122,7 +122,9 @@ class DetailsRenderTest {
 
     @Test
     fun pickerLeavesUpgradesAloneUntilAnExplicitChoice() {
-        val preferences = UiPreferences(InMemoryPreferenceStore())
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = app.getSharedPreferences("details-picker", 0)
+        val preferences = UiPreferences(AndroidPreferenceStore(store))
         compose.setContent { DetailsLayoutPicker(preferences) }
         compose.onNodeWithText("Previous layout").assertIsSelected()
         assertTrue(!preferences.detailsLayout.isSet())
@@ -134,6 +136,7 @@ class DetailsRenderTest {
             compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp).performClick()
             compose.onNodeWithText(label).assertIsSelected()
             assertEquals(key, preferences.detailsLayout.get())
+            assertEquals(key, UiPreferences(AndroidPreferenceStore(store)).detailsLayout.get())
         }
     }
 
