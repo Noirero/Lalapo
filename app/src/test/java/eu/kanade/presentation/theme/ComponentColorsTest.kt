@@ -64,6 +64,28 @@ class ComponentColorsTest {
                         check(onSurfaceVariant, surfaceVariant)
                         check(inverseOnSurface, inverseSurface)
                         check(inversePrimary, inverseSurface)
+                        check(inversePrimary, inverseSurface.pressed(inversePrimary))
+                        for (image in listOf(Color.Black, Color.White)) {
+                            val page = pageBackdrop().compositeOver(image)
+                            check(onBackground, page)
+                            check(onSurfaceVariant, page)
+                            check(primary, page)
+                            check(error, page)
+                            check(outline, page, 3f)
+                        }
+                        for ((text, fill) in listOf(
+                            onPrimary to primary,
+                            onSecondary to secondary,
+                            onTertiary to tertiary,
+                            onError to error,
+                            onPrimaryContainer to primaryContainer,
+                            onSecondaryContainer to secondaryContainer,
+                            onTertiaryContainer to tertiaryContainer,
+                            onErrorContainer to errorContainer,
+                        )) {
+                            check(text, fill)
+                            check(text, fill.pressed(text))
+                        }
                         for (panel in listOf(
                             surface,
                             surfaceContainer,

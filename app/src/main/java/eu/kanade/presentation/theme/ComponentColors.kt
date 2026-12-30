@@ -21,24 +21,33 @@ internal fun ColorScheme.componentColors(): ColorScheme {
     val s = secondary.readableOn(limitingPanel)
     val t = tertiary.readableOn(limitingPanel)
     val e = error.readableOn(limitingPanel)
+
+    // A ripple moves the fill towards its label. Retain authored colors when the pressed pair passes.
+    fun Color.containerFor(label: Color) = readableGradient(listOf(this), label).single()
     return copy(
         primary = p,
         onPrimary = p.ink(onPrimary),
+        primaryContainer = primaryContainer.containerFor(onPrimaryContainer),
         secondary = s,
         onSecondary = s.ink(onSecondary),
+        secondaryContainer = secondaryContainer.containerFor(onSecondaryContainer),
         tertiary = t,
         onTertiary = t.ink(onTertiary),
+        tertiaryContainer = tertiaryContainer.containerFor(onTertiaryContainer),
         surfaceTint = p,
         onSurface = onSurface.readableOn(limitingPanel),
         onSurfaceVariant = onSurfaceVariant.readableOn(limitingPanel),
         onBackground = onBackground.readableOn(limitingPanel),
         outline = outline.readableOn(limitingPanel, 3f),
-        inversePrimary = inversePrimary.readableOn(inverseSurface),
+        inversePrimary = inversePrimary.readableOn(inverseSurface.pressed(inverseOnSurface)),
         outlineVariant = outlineVariant.readableOn(limitingPanel, 3f),
         error = e,
         onError = e.ink(onError),
+        errorContainer = errorContainer.containerFor(onErrorContainer),
     )
 }
+
+internal fun ColorScheme.pageBackdrop() = background.copy(alpha = 0.88f)
 
 internal fun Color.pressed(ink: Color) = ink.copy(alpha = 0.12f).compositeOver(this)
 

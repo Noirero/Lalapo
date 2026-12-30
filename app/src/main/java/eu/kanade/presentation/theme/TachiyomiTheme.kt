@@ -176,9 +176,7 @@ private fun BaseTachiyomiTheme(
             if (components != null) {
                 // Only the page backdrop exposes artwork. Dialogs, menus and sheets keep opaque fills.
                 if (builtInWallpaperEnabled) {
-                    components.copy(
-                        background = components.background.copy(alpha = 0.88f),
-                    )
+                    components.copy(background = components.pageBackdrop())
                 } else {
                     components
                 }
