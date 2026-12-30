@@ -16,7 +16,7 @@ internal fun restoreThemeChoices(
     val result = backup.filterNot { it.key in all || it.key == initialDefault }.toMutableList()
     if (incoming.isEmpty()) return result
     val fresh = current[initialDefault] == true
-    val identifiers = setOf(MODE, CLASSIC, STYLE, PRESET, VISUAL, PALETTE)
+    val identifiers = setOf(MODE, CLASSIC, STYLE, PRESET, VISUAL, PALETTE, DETAILS)
     fun put(key: String, text: String) {
         result += BackupPreference(key, StringPreferenceValue(text))
     }

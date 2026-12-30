@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,12 +28,16 @@ import eu.kanade.core.util.ifSourcesLoaded
 import eu.kanade.domain.anime.model.hasCustomBackground
 import eu.kanade.domain.anime.model.hasCustomCover
 import eu.kanade.domain.anime.model.toSAnime
+import eu.kanade.domain.ui.ThemeKeys
 import eu.kanade.presentation.anime.AnimeScreen
+import eu.kanade.presentation.anime.DetailsLoading
+import eu.kanade.presentation.anime.DetailsOptions
 import eu.kanade.presentation.anime.DuplicateAnimeDialog
 import eu.kanade.presentation.anime.EditCoverAction
 import eu.kanade.presentation.anime.EpisodeOptionsDialogScreen
 import eu.kanade.presentation.anime.EpisodeSettingsDialog
 import eu.kanade.presentation.anime.SeasonSettingsDialog
+import eu.kanade.presentation.anime.canPlay
 import eu.kanade.presentation.anime.components.AnimeImagesDialog
 import eu.kanade.presentation.anime.components.DeleteEpisodesDialog
 import eu.kanade.presentation.anime.components.ScanlatorFilterDialog
@@ -64,19 +70,24 @@ import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import mihon.app.di.appGraph
 import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.dialog.MigrateAnimeDialog
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.animiru.AMMR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.source.local.isLocal
 
 class AnimeScreen(
@@ -90,13 +101,15 @@ class AnimeScreen(
 
     @Composable
     override fun Content() {
+        val context = LocalContext.current
+        val layout by context.appGraph.uiPreferences.detailsLayout.collectAsState()
+        val enhanced = layout == ThemeKeys.COMPACT || layout == ThemeKeys.EXPRESSIVE
         if (!ifSourcesLoaded()) {
-            LoadingScreen()
+            if (enhanced) DetailsLoading(layout) else LoadingScreen()
             return
         }
 
         val navigator = LocalNavigator.currentOrThrow
-        val context = LocalContext.current
         val haptic = LocalHapticFeedback.current
         val scope = rememberCoroutineScope()
         val viewModel = assistedMetroViewModel<AnimeViewModel, AnimeViewModel.Factory> {
@@ -106,7 +119,7 @@ class AnimeScreen(
         val state by viewModel.state.collectAsStateWithLifecycle()
 
         if (state is AnimeViewModel.State.Loading) {
-            LoadingScreen()
+            if (enhanced) DetailsLoading(layout) else LoadingScreen()
             return
         }
 
@@ -128,8 +141,30 @@ class AnimeScreen(
             }
         }
 
+        val details = if (enhanced) {
+            val offline by context.appGraph.basePreferences.downloadedOnly.collectAsState()
+            // Selection and download percentages change frequently. Neither changes the playback order.
+            val next = if (successState.anime.fetchType == FetchType.Episodes) {
+                val episodes = remember(successState.episodes) { successState.episodes.map { it.episode } }
+                val downloaded = remember(successState.episodes) {
+                    successState.episodes.mapNotNull { if (it.isDownloaded) it.id else null }
+                }
+                key(successState.anime, episodes, downloaded, offline) {
+                    produceState<Episode?>(null) {
+                        value = withIOContext { viewModel.getNextUnseenEpisode() }
+                    }.value
+                }
+            } else {
+                null
+            }
+            // The empty item can disappear before all active flags have been cleared.
+            DetailsOptions(layout, offline, next) { scope.async { viewModel.resetDetailsFilters() }.await() }
+        } else {
+            null
+        }
         AnimeScreen(
             state = successState,
+            details = details,
             snackbarHostState = viewModel.snackbarHostState,
             isTabletUi = isTabletUi(),
             episodeSwipeStartAction = viewModel.episodeSwipeStartAction,
@@ -142,7 +177,17 @@ class AnimeScreen(
             // AM (FILE_SIZE) -->
             showFileSize = viewModel.showFileSize,
             // <-- AM (FILE_SIZE)
-            onEpisodeClicked = { episode, /* AY --> */ alt /* <-- AY */ ->
+            onEpisodeClicked = play@{ episode, /* AY --> */ alt /* <-- AY */ ->
+                if (details != null && !details.canPlay(successState, episode)) {
+                    scope.launch {
+                        val reason = if (details.offline) AMMR.strings.details_offline else AMMR.strings.details_source
+                        viewModel.snackbarHostState.showSnackbar(
+                            context.stringResource(reason),
+                            withDismissAction = true,
+                        )
+                    }
+                    return@play
+                }
                 // AY -->
                 scope.launchIO {
                     if (viewModel.isTorrentEnabled() && successState.source.isSourceForTorrents()) {
@@ -190,7 +235,8 @@ class AnimeScreen(
                 // AY -->
                 scope.launchIO {
                     val extPlayer = viewModel.alwaysUseExternalPlayer
-                    continueWatching(context, viewModel.getNextUnseenEpisode(), extPlayer)
+                    val episode = if (details == null) viewModel.getNextUnseenEpisode() else details.next
+                    continueWatching(context, episode, extPlayer)
                 }
                 // <-- AY
             },
@@ -314,6 +360,7 @@ class AnimeScreen(
                 )
             }
             AnimeViewModel.Dialog.EpisodeSettingsSheet -> EpisodeSettingsDialog(
+                enhanced = enhanced,
                 onDismissRequest = onDismissRequest,
                 anime = successState.anime,
                 onDownloadFilterChanged = viewModel::setDownloadedFilter,

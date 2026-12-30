@@ -18,6 +18,50 @@ import java.security.MessageDigest
 
 class ComponentColorsTest {
     @Test
+    fun `details hero labels and pressed controls follow the selected palette across artwork extremes`() {
+        var minimum = Float.MAX_VALUE
+        for ((dark, amoled) in listOf(false to false, true to false, true to true)) {
+            for (source in PaletteSource.entries) {
+                for (preset in listOf(PalettePreset.EMERALD, PalettePreset.CUSTOM)) {
+                    val selected = PaletteSelection(preset, source, "#FF0000")
+                    val result = selected.resolve(dark, amoled, null)
+                    val scheme =
+                        requireNotNull(requireNotNull(result.effects).asVisualPalette(result.scheme).componentScheme)
+                    fun checkPair(ink: Color, fill: Color) {
+                        for (background in listOf(fill, fill.pressed(ink))) {
+                            val ratio = ink.contrastOn(background)
+                            minimum = minOf(minimum, ratio)
+                            assertTrue(ratio >= 4.5f, "$selected dark=$dark amoled=$amoled: $ratio")
+                        }
+                    }
+                    with(scheme) {
+                        for (pixel in listOf(
+                            Color.White,
+                            Color.Black,
+                            Color.Red,
+                            Color.Green,
+                            Color.Blue,
+                            Color.Gray,
+                        )) {
+                            val hero = detailsInfoFill().compositeOver(pixel)
+                            checkPair(onSurface, hero)
+                            checkPair(primary, hero)
+                            val page = pageBackdrop().compositeOver(pixel)
+                            checkPair(primary, page)
+                            checkPair(onBackground, page)
+                        }
+                        checkPair(onSurface, surfaceContainerLow)
+                        checkPair(onSurface, surfaceContainer)
+                        checkPair(onSecondaryContainer, secondaryContainer)
+                        checkPair(onPrimary, primary)
+                    }
+                }
+            }
+        }
+        println("Minimum Details contrast: $minimum")
+    }
+
+    @Test
     fun `adaptive background keeps manual accent and independent palette priority across image extremes`() {
         val manual = PaletteSelection(PalettePreset.CUSTOM, PaletteSource.MATCH_THEME, "#CC1122")
         val emerald = requireNotNull(PalettePreset.EMERALD.seeds)

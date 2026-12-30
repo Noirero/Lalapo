@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="details_layout">Anime details</string>
+    <string name="details_compact">Compact</string>
+    <string name="details_expressive">Expressive</string>
+    <string name="details_previous">Previous layout</string>
+    <string name="details_start">Start watching</string>
+    <string name="details_continue">Continue watching</string>
+    <string name="details_play">Play</string>
+    <string name="details_unavailable">Not available yet</string>
+    <string name="details_next">Up next: %1$s</string>
+    <string name="details_no_episodes">No episodes yet</string>
+    <string name="details_no_seasons">No seasons yet</string>
+    <string name="details_filtered">No results for these filters</string>
+    <string name="details_reset">Reset filters</string>
+    <string name="details_source">Source unavailable</string>
+    <string name="details_retry">Could not refresh. Saved items are still available.</string>
+    <string name="details_offline">No downloads available offline</string>
+    <string name="details_seen">Watched</string>
+    <string name="details_unseen">Unwatched</string>
+    <string name="details_downloaded">Downloaded</string>
+    <string name="details_filter_active">Filters active</string>
+    <string name="details_queued">Queued for download</string>
+    <string name="details_downloading">Downloading: %1$d%%</string>
+    <string name="details_cover">Open anime artwork</string>
+    <string name="details_source_name">Source: %1$s</string>
+    <string name="details_reset_failed">Could not reset all filters. Check your filter settings.</string>
     <string name="action_filter_fillermarked">Fillermarked</string>
     <string name="action_fillermark_episode">Fillermark episode</string>
     <string name="action_remove_fillermark_episode">Unfillermark episode</string>

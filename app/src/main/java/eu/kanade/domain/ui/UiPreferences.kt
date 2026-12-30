@@ -42,6 +42,7 @@ class UiPreferences(
     val designStyle: Preference<DesignStyle> = preferenceStore.getEnum(ThemeKeys.STYLE, DesignStyle.CLASSIC)
 
     internal val visualId = preferenceStore.getString(ThemeKeys.VISUAL, ThemeKeys.PREVIOUS)
+    internal val detailsLayout = preferenceStore.getString(ThemeKeys.DETAILS, ThemeKeys.PREVIOUS)
     internal val paletteId = preferenceStore.getString(ThemeKeys.PALETTE, PaletteSource.MATCH_THEME.id)
     internal val customAccent = preferenceStore.getString(ThemeKeys.ACCENT, "#5B6CFF")
     internal val wallpaperExpected = preferenceStore.getBoolean(ThemeKeys.WALLPAPER_EXPECTED, false)

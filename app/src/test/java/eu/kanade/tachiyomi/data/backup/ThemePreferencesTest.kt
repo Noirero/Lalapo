@@ -51,6 +51,18 @@ class ThemePreferencesTest {
     }
 
     @Test
+    fun `details layout round trips independently and partial backups preserve local choices`() {
+        for (value in listOf("details.compact", "details.expressive", "previous")) {
+            val chosen = mapOf(ThemeKeys.DETAILS to value)
+            assertEquals(chosen, values(restoreThemeChoices(export(chosen), fresh)))
+            assertFalse(ThemeKeys.DETAILS in values(restoreThemeChoices(export(previous), chosen)))
+            val future = mapOf(ThemeKeys.DETAILS to "future")
+            assertTrue(restoreThemeChoices(export(future), chosen).isEmpty())
+            assertTrue(restoreThemeChoices(export(chosen), future).isEmpty())
+        }
+    }
+
+    @Test
     fun `wallpaper backup carries choices and reselect hint but cannot remove a local revision`() {
         val choices = mapOf(
             ThemeKeys.VISUAL to "modern.custom",

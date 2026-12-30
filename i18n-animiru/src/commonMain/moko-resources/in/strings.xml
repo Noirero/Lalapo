@@ -1,5 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="am_anime_detail_progress_format">%1$d dari %2$d episode ditonton</string>
+    <string name="am_anime_detail_synopsis">Sinopsis</string>
+    <string name="details_layout">Detail Anime</string>
+    <string name="details_compact">Compact</string>
+    <string name="details_expressive">Expressive</string>
+    <string name="details_previous">Tata letak sebelumnya</string>
+    <string name="details_start">Mulai Menonton</string>
+    <string name="details_continue">Lanjut Menonton</string>
+    <string name="details_play">Putar</string>
+    <string name="details_unavailable">Belum tersedia</string>
+    <string name="details_next">Berikutnya: %1$s</string>
+    <string name="details_no_episodes">Belum ada episode</string>
+    <string name="details_no_seasons">Belum ada musim</string>
+    <string name="details_filtered">Tidak ada hasil filter</string>
+    <string name="details_reset">Reset Filter</string>
+    <string name="details_source">Sumber tidak tersedia</string>
+    <string name="details_retry">Gagal memuat ulang. Data lokal tetap tersedia.</string>
+    <string name="details_offline">Tidak ada unduhan yang tersedia saat luring</string>
+    <string name="details_seen">Sudah ditonton</string>
+    <string name="details_unseen">Belum ditonton</string>
+    <string name="details_downloaded">Diunduh</string>
+    <string name="details_filter_active">Filter aktif</string>
+    <string name="details_queued">Dalam antrean unduhan</string>
+    <string name="details_downloading">Mengunduh: %1$d%%</string>
+    <string name="details_cover">Buka gambar anime</string>
+    <string name="details_source_name">Sumber: %1$s</string>
+    <string name="details_reset_failed">Sebagian filter gagal direset. Periksa pengaturan filter.</string>
     <string name="am_settings_group_appearance_usage">Tampilan &amp; penggunaan</string>
     <string name="am_settings_group_content_library">Konten &amp; pustaka</string>
     <string name="am_settings_group_watching_downloads">Menonton &amp; unduhan</string>

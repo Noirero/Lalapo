@@ -27,12 +27,15 @@ internal object ThemeKeys {
     const val WALLPAPER_EXPECTED = "pref_modern_wallpaper_expected"
     const val WALLPAPER_SYNC = "pref_modern_wallpaper_sync"
     const val WALLPAPER_INTENSITY = "pref_modern_wallpaper_intensity"
+    const val DETAILS = "pref_anime_details_layout"
+    const val COMPACT = "details.compact"
+    const val EXPRESSIVE = "details.expressive"
     const val PREVIOUS = "previous"
     val initialDefault = Preference.appStateKey("initial_modern_default")
 
     val all = setOf(
         MODE, CLASSIC, AMOLED, STYLE, LEGACY, PRESET, PRIMARY, SECONDARY, TERTIARY, VISUAL, PALETTE, ACCENT,
-        WALLPAPER_EXPECTED, WALLPAPER_SYNC, WALLPAPER_INTENSITY,
+        WALLPAPER_EXPECTED, WALLPAPER_SYNC, WALLPAPER_INTENSITY, DETAILS,
     )
 
     fun initialTheme(values: Map<String, *>, installed: Long, updated: Long): Map<String, String> {
@@ -42,7 +45,7 @@ internal object ThemeKeys {
         ) {
             return emptyMap()
         }
-        return mapOf(VISUAL to PalettePreset.LALAPO.id, STYLE to DesignStyle.MODERN.name)
+        return mapOf(VISUAL to PalettePreset.LALAPO.id, STYLE to DesignStyle.MODERN.name, DETAILS to COMPACT)
     }
 
     fun valid(key: String, value: Any?): Boolean = when (key) {
@@ -51,6 +54,7 @@ internal object ThemeKeys {
         STYLE -> DesignStyle.entries.any { it.name == value }
         PRESET -> ModernThemePreset.entries.any { it.name == value }
         VISUAL -> value == PREVIOUS || PalettePreset.entries.any { it.id == value }
+        DETAILS -> value == COMPACT || value == EXPRESSIVE || value == PREVIOUS
         PALETTE -> PaletteSource.entries.any { it.id == value }
         PRIMARY, ACCENT -> value is String && normalizeCustomHex(value) != null
         SECONDARY, TERTIARY -> value == "" || (value is String && normalizeCustomHex(value) != null)
