@@ -1,15 +1,82 @@
 package mihon.core.migration.migrations
 
+import eu.kanade.domain.ui.ThemeKeys
 import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.DesignStyle
 import eu.kanade.domain.ui.model.ModernThemePreset
+import eu.kanade.domain.ui.model.ThemeMode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
+import tachiyomi.core.common.preference.Preference
 
 class ModernAppearanceMigrationTest {
+
+    @Test
+    fun `only a verified installation without prior state gets new Modern exactly once`() {
+        val empty = emptyMap<String, Any>()
+        val fresh = ThemeKeys.initialTheme(empty, 100, 100)
+        assertEquals(mapOf("pref_design_style" to "MODERN", "pref_modern_visual_id" to "modern.lalapo"), fresh)
+        assertTrue(ThemeKeys.initialTheme(fresh, 100, 100).isEmpty())
+        assertTrue(ThemeKeys.initialTheme(empty, 0, 0).isEmpty())
+        assertTrue(ThemeKeys.initialTheme(empty, 100, 150).isEmpty())
+        for (evidence in listOf(
+            "last_version_code" to 111,
+            Preference.appStateKey("last_version_code") to 142,
+            Preference.appStateKey("onboarding_complete") to true,
+        )) {
+            assertTrue(ThemeKeys.initialTheme(mapOf(evidence), 100, 100).isEmpty())
+        }
+    }
+
+    @Test
+    fun `upgrade retains every active deprecated and unknown selection and inactive colors`() {
+        assertEquals(21, AppTheme.entries.count { it.titleRes != null })
+        assertEquals(
+            listOf("DARK_BLUE", "HOT_PINK", "BLUE"),
+            AppTheme.entries.filter {
+                it.titleRes == null
+            }.map { it.name },
+        )
+        val fixtures = buildList {
+            ThemeMode.entries.forEach { add(ThemeKeys.MODE to it.name) }
+            AppTheme.entries.forEach { add(ThemeKeys.CLASSIC to it.name) }
+            ModernThemePreset.entries.forEach { add(ThemeKeys.PRESET to it.name) }
+            listOf(ThemeKeys.STYLE, ThemeKeys.PRESET, ThemeKeys.CLASSIC, ThemeKeys.VISUAL, ThemeKeys.PALETTE).forEach {
+                add(it to "UNKNOWN")
+            }
+            add(ThemeKeys.PRIMARY to "#AB1234")
+            add(ThemeKeys.SECONDARY to "")
+            add(ThemeKeys.TERTIARY to "#cafe00")
+        }
+        for (entry in fixtures + listOf(ThemeKeys.AMOLED to true, ThemeKeys.AMOLED to false)) {
+            val before = mapOf(entry)
+            val once = before + ThemeKeys.initialTheme(before, 100, 100)
+            assertEquals(before, once)
+            assertEquals(once, once + ThemeKeys.initialTheme(once, 100, 200))
+        }
+    }
+
+    @Test
+    fun `legacy retries respect either explicit style and every previously saved Modern preset`() {
+        for (enabled in listOf(false, true)) {
+            for (explicit in DesignStyle.entries + null) {
+                for (saved in ModernThemePreset.entries) {
+                    val legacy = InMemoryPreference(ThemeKeys.LEGACY, enabled, false)
+                    val style = InMemoryPreference(ThemeKeys.STYLE, explicit, DesignStyle.CLASSIC)
+                    val preset = InMemoryPreference(ThemeKeys.PRESET, saved, ModernThemePreset.LALAPO)
+                    repeat(2) {
+                        migrateLegacyModernAppearance(legacy, style, preset)
+                        assertFalse(legacy.isSet())
+                        assertEquals(explicit ?: if (enabled) DesignStyle.MODERN else DesignStyle.CLASSIC, style.get())
+                        assertEquals(saved, preset.get())
+                    }
+                }
+            }
+        }
+    }
 
     @Test
     fun `legacy false becomes Classic without selecting a Modern preset`() {
@@ -41,7 +108,7 @@ class ModernAppearanceMigrationTest {
     }
 
     @Test
-    fun `absent legacy key retains fresh-install defaults`() {
+    fun `absent legacy key retains existing defaults`() {
         val legacy = InMemoryPreference<Boolean>("pref_modern_appearance", null, false)
         val style = stylePreference()
         val preset = presetPreference()

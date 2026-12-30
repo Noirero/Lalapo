@@ -24,6 +24,51 @@ import org.junit.jupiter.api.Test
 
 class PaletteResolverTest {
 
+    @Test
+    fun `saved visual source and accent drive scheme and effects without changing artwork`() {
+        val accent = "#DD1122"
+        for ((dark, amoled) in listOf(false to false, true to false, true to true)) {
+            val dynamic = MonetCompatColorScheme.generateColorSchemeFromSeed(Color(0xFF228844), dark)
+            for (preset in PalettePreset.entries) {
+                for (source in PaletteSource.entries) {
+                    val selection =
+                        requireNotNull(PaletteSelection.read(DesignStyle.MODERN, preset.id, source.id, accent))
+                    assertEquals(preset.name, selection.preset.artworkPreset.name)
+                    val expected =
+                        modern(preset, source, dark, amoled, custom = CustomPalette(accent), expressive = dynamic)
+                    val actual = selection.resolve(dark, amoled, dynamic)
+                    assertEquals(expected.scheme.primary, actual.scheme.primary)
+                    assertEquals(expected.scheme.surface, actual.scheme.surface)
+                    assertEquals(expected.effects, actual.effects)
+                    val fx = requireNotNull(actual.effects)
+                    val visual = fx.asVisualPalette(dark)
+                    assertEquals(fx.onButton, visual.accentGradientContentColor)
+                    assertEquals(fx.accentGradientEnd, visual.accentGradientEnd)
+                    assertEquals(fx.surfaceGradientStart, visual.surfaceGradientStart)
+                    assertTrue(visual.isModern)
+                    if (source == PaletteSource.EXPRESSIVE) {
+                        val fallback = selection.copy(source = PaletteSource.MATCH_THEME)
+                        assertEquals(
+                            fallback.resolve(dark, amoled, null).effects,
+                            selection.resolve(dark, amoled, null).effects,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `old Classic Modern and unknown selections never opt into color replacement`() {
+        assertNull(PaletteSelection.read(DesignStyle.CLASSIC, "modern.emerald", "palette.sky", "#123456"))
+        for (id in ModernThemePreset.entries.map { it.name } + listOf("previous", "unknown", "")) {
+            assertNull(PaletteSelection.read(DesignStyle.MODERN, id, "palette.sky", "#123456"))
+        }
+        val custom = requireNotNull(PaletteSelection.read(DesignStyle.MODERN, "modern.custom", "future", "#DD1122"))
+        assertEquals(PaletteSource.MATCH_THEME, custom.source)
+        assertEquals(Color(0xFFDD1122), custom.resolve(true, false, null).scheme.primary)
+    }
+
     private fun modern(
         preset: PalettePreset = PalettePreset.VIOLET,
         source: PaletteSource = PaletteSource.MATCH_THEME,

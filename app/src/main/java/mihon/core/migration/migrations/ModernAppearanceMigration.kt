@@ -1,8 +1,13 @@
 package mihon.core.migration.migrations
 
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.edit
+import androidx.preference.PreferenceManager
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
+import eu.kanade.domain.ui.ThemeKeys
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.DesignStyle
 import eu.kanade.domain.ui.model.ModernThemePreset
@@ -18,10 +23,27 @@ import tachiyomi.core.common.preference.Preference
 @ContributesIntoSet(AppScope::class)
 class ModernAppearanceMigration(
     private val uiPreferences: UiPreferences,
+    private val context: Context,
 ) : Migration {
     override val version: Float = Migration.ALWAYS
 
     override suspend fun invoke(migrationContext: MigrationContext): Boolean {
+        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val values = preferences.all
+        if (Preference.appStateKey("last_version_code") !in values) {
+            val info = try {
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            }
+            val defaults = info?.let { ThemeKeys.initialTheme(values, it.firstInstallTime, it.lastUpdateTime) }
+            if (!defaults.isNullOrEmpty()) {
+                preferences.edit {
+                    defaults.forEach { (key, value) -> putString(key, value) }
+                    putBoolean(ThemeKeys.initialDefault, true)
+                }
+            }
+        }
         migrateLegacyModernAppearance(
             legacy = uiPreferences.legacyModernAppearance,
             designStyle = uiPreferences.designStyle,

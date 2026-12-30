@@ -9,6 +9,7 @@ import eu.kanade.domain.ui.model.ModernThemePreset
 import eu.kanade.domain.ui.model.StartScreen
 import eu.kanade.domain.ui.model.TabletUiMode
 import eu.kanade.domain.ui.model.ThemeMode
+import eu.kanade.presentation.theme.palette.PaletteSource
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.isDynamicColorAvailable
 import tachiyomi.core.common.preference.Preference
@@ -24,10 +25,10 @@ class UiPreferences(
     preferenceStore: PreferenceStore,
 ) {
 
-    val themeMode: Preference<ThemeMode> = preferenceStore.getEnum("pref_theme_mode_key", ThemeMode.SYSTEM)
+    val themeMode: Preference<ThemeMode> = preferenceStore.getEnum(ThemeKeys.MODE, ThemeMode.SYSTEM)
 
     val appTheme: Preference<AppTheme> = preferenceStore.getEnum(
-        "pref_app_theme",
+        ThemeKeys.CLASSIC,
         if (DeviceUtil.isDynamicColorAvailable) {
             AppTheme.MONET
         } else {
@@ -35,25 +36,30 @@ class UiPreferences(
         },
     )
 
-    val themeDarkAmoled: Preference<Boolean> = preferenceStore.getBoolean("pref_theme_dark_amoled_key", false)
+    val themeDarkAmoled: Preference<Boolean> = preferenceStore.getBoolean(ThemeKeys.AMOLED, false)
 
-    val designStyle: Preference<DesignStyle> = preferenceStore.getEnum("pref_design_style", DesignStyle.CLASSIC)
+    val designStyle: Preference<DesignStyle> = preferenceStore.getEnum(ThemeKeys.STYLE, DesignStyle.CLASSIC)
+
+    internal val visualId = preferenceStore.getString(ThemeKeys.VISUAL, ThemeKeys.PREVIOUS)
+    internal val paletteId = preferenceStore.getString(ThemeKeys.PALETTE, PaletteSource.MATCH_THEME.id)
+    internal val customAccent = preferenceStore.getString(ThemeKeys.ACCENT, "#5B6CFF")
+    internal val initialThemeDefault = preferenceStore.getBoolean(ThemeKeys.initialDefault, false)
 
     val modernThemePreset: Preference<ModernThemePreset> = preferenceStore.getEnum(
-        "pref_modern_theme_preset",
+        ThemeKeys.PRESET,
         ModernThemePreset.LALAPO,
     )
 
     // Custom v1: opaque RGB HEX; empty string means AUTO (no override).
-    val modernCustomPrimary: Preference<String> = preferenceStore.getString("pref_modern_custom_primary", "#485CE0")
+    val modernCustomPrimary: Preference<String> = preferenceStore.getString(ThemeKeys.PRIMARY, "#485CE0")
     val modernCustomSecondaryOverride: Preference<String> =
-        preferenceStore.getString("pref_modern_custom_secondary_override", "")
+        preferenceStore.getString(ThemeKeys.SECONDARY, "")
     val modernCustomTertiaryOverride: Preference<String> =
-        preferenceStore.getString("pref_modern_custom_tertiary_override", "")
+        preferenceStore.getString(ThemeKeys.TERTIARY, "")
 
     // Read only by the formal preference migration; never the active appearance selector.
     internal val legacyModernAppearance: Preference<Boolean> = preferenceStore.getBoolean(
-        "pref_modern_appearance",
+        ThemeKeys.LEGACY,
         false,
     )
 

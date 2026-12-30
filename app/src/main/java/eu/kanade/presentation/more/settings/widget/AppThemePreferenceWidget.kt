@@ -51,7 +51,6 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.animiru.AMMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.util.secondaryItemAlpha
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.fullType
 
@@ -134,9 +133,7 @@ private fun AppThemesList(
 
                     Text(
                         text = stringResource(appTheme.titleRes!!),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .secondaryItemAlpha(),
+                        modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         minLines = 2,
@@ -153,7 +150,8 @@ private fun AppThemesList(
                 .padding(end = PrefsHorizontalPadding),
         ) {
             Text(
-                stringResource(
+                color = MaterialTheme.colorScheme.onSurface,
+                text = stringResource(
                     if (showAllThemes) {
                         AMMR.strings.am_theme_show_curated
                     } else {
