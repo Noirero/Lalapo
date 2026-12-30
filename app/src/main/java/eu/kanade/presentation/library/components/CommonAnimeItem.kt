@@ -210,7 +210,9 @@ private fun BoxScope.CoverTextOverlayContent(
                 },
             )
             .background(
-                if (useModernLibraryTreatment) {
+                if (palette.componentScheme != null) {
+                    Brush.verticalGradient(listOf(Color.Transparent, palette.componentScheme.surfaceContainerHigh))
+                } else if (useModernLibraryTreatment) {
                     Brush.verticalGradient(
                         0f to Color.Transparent,
                         0.46f to Color(0x3A000000),
@@ -234,7 +236,8 @@ private fun BoxScope.CoverTextOverlayContent(
             .align(Alignment.BottomCenter),
     )
     Row(
-        modifier = Modifier.align(Alignment.BottomStart),
+        modifier = Modifier.align(Alignment.BottomStart)
+            .background(palette.componentScheme?.surfaceContainerHigh ?: Color.Transparent),
         verticalAlignment = Alignment.Bottom,
     ) {
         GridItemTitle(
@@ -243,11 +246,15 @@ private fun BoxScope.CoverTextOverlayContent(
                 .padding(8.dp),
             title = title,
             style = MaterialTheme.typography.titleSmall.copy(
-                color = Color.White,
-                shadow = Shadow(
-                    color = Color.Black,
-                    blurRadius = 4f,
-                ),
+                color = palette.componentScheme?.onSurface ?: Color.White,
+                shadow = if (palette.componentScheme != null) {
+                    null
+                } else {
+                    Shadow(
+                        color = Color.Black,
+                        blurRadius = 4f,
+                    )
+                },
             ),
             minLines = 1,
             fontSize = titleSize,
@@ -271,7 +278,10 @@ private fun BoxScope.CoverTextOverlayContent(
                 .padding(start = 8.dp, bottom = 4.dp)
                 .width(28.dp)
                 .height(3.dp)
-                .background(chrome?.selectedBorder ?: glass.selectedBorder, RoundedCornerShape(2.dp)),
+                .background(
+                    palette.componentScheme?.primary ?: chrome?.selectedBorder ?: glass.selectedBorder,
+                    RoundedCornerShape(2.dp),
+                ),
         )
     }
 }
@@ -471,7 +481,10 @@ private fun GridItemTitle(
     fontSize: androidx.compose.ui.unit.TextUnit = 12.sp,
 ) {
     Text(
-        modifier = modifier,
+        modifier = modifier.background(
+            LocalModernVisualPalette.current.componentScheme?.surfaceContainerHigh ?: Color.Transparent,
+        ),
+        color = LocalModernVisualPalette.current.componentScheme?.onSurface ?: Color.Unspecified,
         text = title,
         fontSize = fontSize,
         lineHeight = 18.sp,
@@ -636,7 +649,8 @@ private fun ContinueWatchingButton(
             onClick = onClick,
             shape = MaterialTheme.shapes.small,
             colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                containerColor = LocalModernVisualPalette.current.componentScheme?.primaryContainer
+                    ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
                 contentColor = contentColorFor(MaterialTheme.colorScheme.primaryContainer),
             ),
             modifier = Modifier.size(size),

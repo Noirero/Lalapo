@@ -14,7 +14,7 @@ internal fun Color.contrastOn(fill: Color): Float {
 
 internal fun Color.ink(preferred: Color = Color.Unspecified): Color {
     if (preferred != Color.Unspecified && preferred.contrastOn(this) >= 4.5f) return preferred
-    val dark = Color(0xFF0A0A10)
+    val dark = Color(0xFF0A0A0A)
     val white = Color.White.contrastOn(this)
     val black = dark.contrastOn(this)
     return when {
@@ -37,7 +37,7 @@ internal fun Color.controlOn(fill: Color): Color {
 internal fun Seeds.scheme(dark: Boolean, black: Boolean, tint: Float): ColorScheme {
     val base = when {
         black -> Color.Black
-        dark -> Color(0xFF121218)
+        dark -> Color(0xFF121212)
         else -> Color.White
     }
     val p = primary.controlOn(base)
@@ -45,32 +45,34 @@ internal fun Seeds.scheme(dark: Boolean, black: Boolean, tint: Float): ColorSche
     val t = tertiary.controlOn(base)
     val body = when {
         black -> Color.Black
-        dark -> lerp(Color(0xFF0B0B10), p, tint * 0.10f)
-        else -> lerp(Color(0xFFFAF9FC), p, tint * 0.045f)
+        dark -> lerp(Color(0xFF0B0B0B), p, tint * 0.10f)
+        else -> lerp(Color(0xFFFAFAFA), p, tint * 0.045f)
     }
     val panel = if (black) Color.Black else lerp(base, p, tint * if (dark) 0.14f else 0.035f)
     val normal = when {
         black -> Color.Black
-        dark -> lerp(Color(0xFF16151B), p, tint * 0.12f)
-        else -> lerp(Color(0xFFF5F2F6), p, tint * 0.07f)
+        dark -> lerp(Color(0xFF161616), p, tint * 0.12f)
+        else -> lerp(Color(0xFFF3F3F3), p, tint * 0.07f)
     }
     val high = when {
         black -> Color(0xFF080808)
-        dark -> lerp(Color(0xFF1D1B22), s, tint * 0.16f)
-        else -> lerp(Color(0xFFEDE9EF), s, tint * 0.11f)
+        dark -> lerp(Color(0xFF1C1C1C), s, tint * 0.16f)
+        else -> lerp(Color(0xFFEBEBEB), s, tint * 0.11f)
     }
     val selected = if (dark) {
-        lerp(Color(0xFF24212A), p, 0.25f + tint * 0.20f)
+        lerp(Color(0xFF222222), p, 0.25f + tint * 0.20f)
     } else {
-        lerp(Color(0xFFF1EDF3), p, 0.11f + tint * 0.16f)
+        lerp(Color(0xFFEFEFEF), p, 0.11f + tint * 0.16f)
     }
     val chip = if (dark) {
-        lerp(Color(0xFF18181F), s, 0.09f + tint * 0.17f)
+        lerp(Color(0xFF181818), s, 0.09f + tint * 0.17f)
     } else {
-        lerp(Color(0xFFF3F1F5), s, 0.065f + tint * 0.12f)
+        lerp(Color(0xFFF2F2F2), s, 0.065f + tint * 0.12f)
     }
     val accent = if (dark) lerp(high, t, 0.24f) else lerp(normal, t, 0.13f)
-    val inverse = if (dark) lerp(Color(0xFFF2EEF4), p, 0.025f) else lerp(Color(0xFF2E2B31), p, 0.035f)
+    val inverse = lerp(if (dark) Color(0xFFF0F0F0) else Color(0xFF2C2C2C), p, 0.03f)
+    val ink = if (dark) Color.White else Color.Black
+    val variant = lerp(if (dark) Color(0xFF202020) else Color(0xFFEFEFEF), s, tint * 0.14f)
 
     // Every role is assigned here or in withFixedAccents; the factory contributes no default hues.
     return lightColorScheme(
@@ -87,20 +89,12 @@ internal fun Seeds.scheme(dark: Boolean, black: Boolean, tint: Float): ColorSche
         tertiaryContainer = accent,
         onTertiaryContainer = accent.ink(),
         background = body,
-        onBackground = if (dark) Color(0xFFF7F5F8) else Color(0xFF1C1A20),
+        onBackground = lerp(ink, body, 0.08f),
         surface = panel,
-        onSurface = if (dark) Color(0xFFF5F3F6) else Color(0xFF211E24),
+        onSurface = lerp(ink, panel, 0.10f),
         surfaceTint = p,
-        surfaceVariant = if (dark) {
-            lerp(
-                Color(0xFF202028),
-                s,
-                tint * 0.18f,
-            )
-        } else {
-            lerp(Color(0xFFEEEAF0), s, tint * 0.10f)
-        },
-        onSurfaceVariant = if (dark) Color(0xFFCEC9D1) else Color(0xFF625F68),
+        surfaceVariant = variant,
+        onSurfaceVariant = lerp(ink, variant, 0.32f),
         surfaceContainerLowest = if (dark) lerp(body, Color.Black, 0.18f) else lerp(panel, Color.White, 0.88f),
         surfaceContainerLow = lerp(panel, normal, 0.45f),
         surfaceContainer = normal,
@@ -108,16 +102,8 @@ internal fun Seeds.scheme(dark: Boolean, black: Boolean, tint: Float): ColorSche
         surfaceContainerHighest = lerp(high, if (dark) Color.White else Color.Black, 0.055f),
         surfaceDim = if (dark) body else lerp(high, Color.Black, 0.06f),
         surfaceBright = if (dark) lerp(high, Color.White, 0.12f) else lerp(panel, Color.White, 0.72f),
-        outline = if (dark) lerp(Color(0xFF6E6A74), p, tint * 0.25f) else lerp(Color(0xFF817C86), p, tint * 0.16f),
-        outlineVariant = if (dark) {
-            lerp(
-                Color(0xFF38343D),
-                p,
-                tint * 0.13f,
-            )
-        } else {
-            lerp(Color(0xFFD8D3DB), p, tint * 0.10f)
-        },
+        outline = lerp(panel, p, 0.72f),
+        outlineVariant = lerp(panel, p, 0.28f),
         inverseSurface = inverse,
         inverseOnSurface = inverse.ink(),
         inversePrimary = p.controlOn(inverse),

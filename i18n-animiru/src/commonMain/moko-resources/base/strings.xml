@@ -384,4 +384,5 @@
     <string name="theme_hue">Hue</string>
     <string name="theme_saturation">Saturation</string>
     <string name="theme_value">Brightness</string>
+    <string name="am_private_session_banner">Private Session active</string>
 </resources>

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import coil3.compose.AsyncImage
 import eu.kanade.domain.source.model.icon
+import eu.kanade.presentation.theme.LocalModernVisualPalette
 import eu.kanade.presentation.util.rememberResourceBitmapPainter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.extension.model.Extension
@@ -90,7 +91,9 @@ fun ExtensionIcon(
             AsyncImage(
                 model = extension.iconUrl,
                 contentDescription = null,
-                placeholder = ColorPainter(Color(0x1F888888)),
+                placeholder = ColorPainter(
+                    LocalModernVisualPalette.current.componentScheme?.surfaceVariant ?: Color(0x1F888888),
+                ),
                 error = rememberResourceBitmapPainter(id = R.drawable.cover_error),
                 modifier = modifier
                     .clip(MaterialTheme.shapes.extraSmall),

@@ -170,12 +170,13 @@ fun AppBar(
     val defaultContainerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(
         elevation = if (isActionMode) 3.dp else 0.dp,
     )
-    val appBarContainerColor = backgroundColor ?: if (useModernChrome) {
+    val panel = LocalModernVisualPalette.current.componentScheme?.surface
+    val appBarContainerColor = backgroundColor ?: panel ?: if (useModernChrome) {
         Color.Transparent
     } else {
         defaultContainerColor
     }
-    val appBarScrolledContainerColor = backgroundColor ?: if (useModernChrome) {
+    val appBarScrolledContainerColor = backgroundColor ?: panel ?: if (useModernChrome) {
         MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.74f)
     } else {
         defaultContainerColor
@@ -396,7 +397,13 @@ fun SearchToolbar(
                         interactionSource = interactionSource,
                         placeholder = {
                             Text(
-                                modifier = Modifier.secondaryItemAlpha(),
+                                modifier = if (modernPalette.componentScheme ==
+                                    null
+                                ) {
+                                    Modifier.secondaryItemAlpha()
+                                } else {
+                                    Modifier
+                                },
                                 text = (placeholderText ?: stringResource(MR.strings.action_search_hint)),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

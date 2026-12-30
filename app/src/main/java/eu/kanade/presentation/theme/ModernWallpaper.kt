@@ -45,6 +45,9 @@ internal fun modernWallpaperResource(
     }
 }
 
+internal fun ModernVisualPalette.visibleWallpaper(identity: ModernArtworkIdentity?): Int? =
+    if (wallpaperHidden) null else modernWallpaperResource(isModern, identity)
+
 /**
  * Shared Miyorare-style backdrop for authored Modern presets.
  *
@@ -55,10 +58,7 @@ internal fun modernWallpaperResource(
 @Composable
 internal fun ModernGlobalBackground(modifier: Modifier = Modifier) {
     val palette = LocalModernVisualPalette.current
-    val resourceId = modernWallpaperResource(
-        isModern = palette.isModern,
-        identity = LocalModernArtworkIdentity.current,
-    ) ?: return
+    val resourceId = palette.visibleWallpaper(LocalModernArtworkIdentity.current) ?: return
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val isLight = scheme.background.luminance() >= 0.5f
@@ -123,10 +123,7 @@ internal fun ModernGlobalBackground(modifier: Modifier = Modifier) {
 @Composable
 internal fun ModernSharpWallpaper(modifier: Modifier = Modifier) {
     val palette = LocalModernVisualPalette.current
-    val resourceId = modernWallpaperResource(
-        isModern = palette.isModern,
-        identity = LocalModernArtworkIdentity.current,
-    ) ?: return
+    val resourceId = palette.visibleWallpaper(LocalModernArtworkIdentity.current) ?: return
     val scheme = MaterialTheme.colorScheme
     val isLight = scheme.background.luminance() >= 0.5f
     val isAmoled = scheme.background.red == 0f &&

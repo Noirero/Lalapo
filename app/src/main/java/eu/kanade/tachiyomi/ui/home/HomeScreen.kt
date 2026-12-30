@@ -462,8 +462,8 @@ object HomeScreen : Screen() {
                 ) != null
             ) {
                 Badge(
-                    containerColor = Color(0xFFFFDDEB),
-                    contentColor = Color(0xFF5E254B),
+                    containerColor = LocalModernVisualPalette.current.componentScheme?.error ?: Color(0xFFFFDDEB),
+                    contentColor = LocalModernVisualPalette.current.componentScheme?.onError ?: Color(0xFF5E254B),
                     content = badgeContent,
                 )
             } else {

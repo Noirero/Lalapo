@@ -1,6 +1,7 @@
 package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -22,6 +23,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FilterList
@@ -250,7 +252,7 @@ private fun LibraryRegularToolbar(
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = chrome.content,
                             ),
-                            cursorBrush = SolidColor(chrome.selectedBorder),
+                            cursorBrush = SolidColor(chrome.focusBorder),
                             decorationBox = { innerTextField ->
                                 Row(
                                     modifier = Modifier
@@ -313,7 +315,8 @@ private fun LibraryRegularToolbar(
                                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(
                                         alpha = 0.86f,
                                     ),
-                                    unfocusedBorderColor = modernPalette.borderHighlight,
+                                    unfocusedBorderColor =
+                                    modernPalette.componentScheme?.outline ?: modernPalette.borderHighlight,
                                 )
                             } else {
                                 OutlinedTextFieldDefaults.colors()
@@ -368,9 +371,9 @@ private fun LibraryRegularToolbar(
                 scrollBehavior = scrollBehavior,
                 colors = if (isModern) {
                     TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
+                        containerColor = modernPalette.componentScheme?.surface ?: Color.Transparent,
                         scrolledContainerColor = if (useMiyorareVisuals) {
-                            Color.Transparent
+                            modernPalette.componentScheme?.surface ?: Color.Transparent
                         } else {
                             MaterialTheme.colorScheme.surfaceContainer
                         },
@@ -383,6 +386,7 @@ private fun LibraryRegularToolbar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(modernPalette.componentScheme?.surface ?: Color.Transparent)
                     .padding(
                         horizontal = if (useMiyorareVisuals) ModernLibraryGeometry.TitleMargin else 16.dp,
                         vertical = 8.dp,
@@ -399,7 +403,14 @@ private fun LibraryRegularToolbar(
                                     fontWeight = if (chrome!!.serifTitle) FontWeight.Bold else FontWeight.ExtraBold,
                                     fontFamily = if (chrome.serifTitle) FontFamily.Serif else FontFamily.SansSerif,
                                     fontStyle = FontStyle.Italic,
-                                    shadow = Shadow(color = Color(0x99000000), blurRadius = 5f),
+                                    shadow = if (chrome.usesPalette) {
+                                        null
+                                    } else {
+                                        Shadow(
+                                            color = Color(0x99000000),
+                                            blurRadius = 5f,
+                                        )
+                                    },
                                 )
                             } else {
                                 MaterialTheme.typography.headlineSmall
@@ -512,7 +523,13 @@ private fun LibraryRegularToolbar(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RectangleShape,
                                         colors = if (chrome != null) {
-                                            ButtonDefaults.textButtonColors(contentColor = chrome.border)
+                                            ButtonDefaults.textButtonColors(
+                                                contentColor = if (chrome.usesPalette) {
+                                                    chrome.titleColor
+                                                } else {
+                                                    chrome.border
+                                                },
+                                            )
                                         } else {
                                             ButtonDefaults.textButtonColors()
                                         },
@@ -681,14 +698,20 @@ private fun LibraryRegularToolbar(
                                 Color.Transparent
                             },
                             contentColor = if (hasFilters) {
-                                MaterialTheme.colorScheme.active
+                                modernPalette.componentScheme?.primary ?: MaterialTheme.colorScheme.active
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
                         ),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.FilterList,
+                            imageVector = if (hasFilters &&
+                                modernPalette.componentScheme != null
+                            ) {
+                                Icons.Filled.Check
+                            } else {
+                                Icons.Outlined.FilterList
+                            },
                             contentDescription = null,
                         )
                         Text(

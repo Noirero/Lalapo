@@ -1,9 +1,30 @@
 package eu.kanade.tachiyomi.ui.base.delegate
 
 import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.material3.ColorScheme
 import eu.kanade.domain.ui.model.AppTheme
+import eu.kanade.presentation.theme.PaletteSelection
+import eu.kanade.presentation.theme.componentColors
+import eu.kanade.presentation.theme.expressiveColors
+import eu.kanade.presentation.theme.palette.PaletteSource
 import eu.kanade.tachiyomi.R
 import mihon.app.di.appGraph
+
+/** View-only entry points have no composition. Read the same selection at inflation time. */
+internal fun Context.currentComponentScheme(): ColorScheme? {
+    val preferences = appGraph.uiPreferences
+    val selection = PaletteSelection.read(
+        preferences.designStyle.get(),
+        preferences.visualId.get(),
+        preferences.paletteId.get(),
+        preferences.customAccent.get(),
+    ) ?: return null
+    val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    val dynamic = if (selection.source == PaletteSource.EXPRESSIVE) expressiveColors(dark) else null
+    return selection.resolve(dark, preferences.themeDarkAmoled.get(), dynamic).scheme.componentColors()
+}
 
 interface ThemingDelegate {
     fun applyAppTheme(activity: Activity)

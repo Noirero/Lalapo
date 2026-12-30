@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material3.Button
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -34,9 +36,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -68,8 +72,19 @@ import coil3.request.SuccessResult
 import eu.kanade.domain.ui.model.DesignStyle
 import eu.kanade.presentation.browse.GlobalSearchScope
 import eu.kanade.presentation.browse.components.GlobalSearchToolbar
+import eu.kanade.presentation.components.AppStateBanners
 import eu.kanade.presentation.components.TabbedDialog
+import eu.kanade.presentation.theme.LocalModernArtworkIdentity
+import eu.kanade.presentation.theme.LocalModernVisualPalette
+import eu.kanade.presentation.theme.ModernArtworkIdentity
+import eu.kanade.presentation.theme.PaletteSelection
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import eu.kanade.presentation.theme.asVisualPalette
+import eu.kanade.presentation.theme.forSession
+import eu.kanade.presentation.theme.modernWallpaperResource
+import eu.kanade.presentation.theme.palette.PalettePreset
+import eu.kanade.presentation.theme.palette.PaletteSource
+import eu.kanade.presentation.theme.visibleWallpaper
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.ui.browse.source.browse.SourceFilterDialog
@@ -149,6 +164,51 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
     fun releaseFixture() {
         SingletonImageLoader.reset()
         imageLoader.shutdown()
+    }
+
+    @Test
+    fun privateSessionAndOfflineRemainVisibleTogether() {
+        val source = if (dark) PaletteSource.BLOOD_ECLIPSE else PaletteSource.MONOCHROME
+        val selection = PaletteSelection(PalettePreset.EMERALD, source, "#DD1122")
+        val resolved = selection.resolve(dark, amoled = dark, dynamic = null)
+        val palette = requireNotNull(resolved.effects).asVisualPalette(resolved.scheme)
+        val identity = ModernArtworkIdentity.EMERALD_FOLIAGE
+        val artwork = requireNotNull(modernWallpaperResource(true, identity))
+        var active by mutableStateOf(true)
+        var offline = ""
+        var visible: Int? = null
+        compose.setContent {
+            val session = palette.forSession(active)
+            visible = session.visibleWallpaper(identity)
+            offline = stringResource(MR.strings.label_downloaded_only)
+            CompositionLocalProvider(
+                LocalModernVisualPalette provides session,
+                LocalModernArtworkIdentity provides identity,
+            ) {
+                MaterialTheme(colorScheme = requireNotNull(session.componentScheme)) {
+                    Column {
+                        AppStateBanners(downloadedOnlyMode = true, incognitoMode = active, indexing = false)
+                        ModernLibraryActionButton(
+                            onClick = {},
+                            icon = Icons.Outlined.FilterList,
+                            label = "Filter",
+                            selected = true,
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Private Session active").assertIsDisplayed()
+        compose.onNodeWithText(offline).assertIsDisplayed()
+        compose.onNodeWithText("Filter").assertIsSelected()
+            .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        compose.runOnIdle {
+            assertEquals(null, visible)
+            active = false
+        }
+        compose.onNodeWithText("Private Session active").assertDoesNotExist()
+        compose.onNodeWithText(offline).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(artwork, visible) }
     }
 
     @Test

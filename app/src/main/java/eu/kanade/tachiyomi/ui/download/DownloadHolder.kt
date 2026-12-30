@@ -1,6 +1,11 @@
 package eu.kanade.tachiyomi.ui.download
 
+import android.content.res.ColorStateList
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.View
+import androidx.compose.ui.graphics.toArgb
 import androidx.recyclerview.widget.ItemTouchHelper
 import eu.davidea.viewholders.FlexibleViewHolder
 import eu.kanade.tachiyomi.R
@@ -24,6 +29,16 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
     private val binding = DownloadItemBinding.bind(view)
 
     init {
+        adapter.colors?.let { colors ->
+            binding.container.setCardBackgroundColor(colors.surfaceContainer.toArgb())
+            binding.animeFullTitle.setTextColor(colors.onSurface.toArgb())
+            binding.episodeTitle.setTextColor(colors.onSurfaceVariant.toArgb())
+            binding.downloadProgressText.setTextColor(colors.onSurfaceVariant.toArgb())
+            binding.downloadProgress.setIndicatorColor(colors.primary.toArgb())
+            binding.downloadProgress.trackColor = colors.surfaceVariant.toArgb()
+            binding.reorder.imageTintList = ColorStateList.valueOf(colors.onSurfaceVariant.toArgb())
+            binding.menu.imageTintList = ColorStateList.valueOf(colors.primary.toArgb())
+        }
         setDragHandleView(binding.reorder)
         binding.menu.setOnClickListener { it.post { showPopupMenu(it) } }
     }
@@ -103,6 +118,19 @@ class DownloadHolder(private val view: View, val adapter: DownloadAdapter) :
         view.popupMenu(
             menuRes = R.menu.download_single,
             initMenu = {
+                adapter.colors?.let { colors ->
+                    for (index in 0 until size()) {
+                        val item = getItem(index)
+                        item.title = SpannableString(item.title).apply {
+                            setSpan(
+                                ForegroundColorSpan(colors.primary.toArgb()),
+                                0,
+                                length,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                            )
+                        }
+                    }
+                }
                 findItem(R.id.move_to_top).isVisible = bindingAdapterPosition > 1
                 findItem(R.id.move_to_bottom).isVisible =
                     bindingAdapterPosition != adapter.itemCount - 1

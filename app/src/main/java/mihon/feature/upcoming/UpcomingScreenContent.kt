@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material3.Badge
 import androidx.compose.material3.LocalContentColor
@@ -25,6 +26,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.relativeDateText
+import eu.kanade.presentation.theme.LocalModernVisualPalette
 import eu.kanade.presentation.util.isTabletUi
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -110,8 +112,19 @@ private fun UpcomingToolbar(
                 listOf(
                     AppBar.Action(
                         title = stringResource(MR.strings.action_filter),
-                        icon = Icons.Outlined.FilterList,
-                        iconTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current,
+                        icon = if (hasFilters &&
+                            LocalModernVisualPalette.current.componentScheme != null
+                        ) {
+                            Icons.Filled.Check
+                        } else {
+                            Icons.Outlined.FilterList
+                        },
+                        iconTint = if (hasFilters) {
+                            LocalModernVisualPalette.current.componentScheme?.primary
+                                ?: MaterialTheme.colorScheme.active
+                        } else {
+                            LocalContentColor.current
+                        },
                         onClick = onClickFilter,
                     ),
                     AppBar.Action(
