@@ -18,7 +18,9 @@ class ModernAppearanceMigrationTest {
     fun `only a verified installation without prior state gets new Modern exactly once`() {
         val empty = emptyMap<String, Any>()
         val fresh = ThemeKeys.initialTheme(empty, 100, 100)
-        assertEquals(mapOf("pref_design_style" to "MODERN", "pref_modern_visual_id" to "modern.lalapo"), fresh)
+        assertEquals("details.compact", fresh[ThemeKeys.DETAILS])
+        assertEquals("MODERN", fresh[ThemeKeys.STYLE])
+        assertEquals("modern.lalapo", fresh[ThemeKeys.VISUAL])
         assertTrue(ThemeKeys.initialTheme(fresh, 100, 100).isEmpty())
         assertTrue(ThemeKeys.initialTheme(empty, 0, 0).isEmpty())
         assertTrue(ThemeKeys.initialTheme(empty, 100, 150).isEmpty())
@@ -26,6 +28,8 @@ class ModernAppearanceMigrationTest {
             "last_version_code" to 111,
             Preference.appStateKey("last_version_code") to 142,
             Preference.appStateKey("onboarding_complete") to true,
+            ThemeKeys.DETAILS to "details.expressive",
+            ThemeKeys.DETAILS to "future",
         )) {
             assertTrue(ThemeKeys.initialTheme(mapOf(evidence), 100, 100).isEmpty())
         }

@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FileDownloadOff
 import androidx.compose.material.icons.outlined.NewLabel
 import androidx.compose.material.icons.outlined.RemoveDone
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -42,13 +45,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import eu.kanade.presentation.components.modernBorderHighlight
@@ -57,6 +65,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import me.saket.swipe.SwipeableActionsBox
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.animiru.AMMR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
@@ -96,6 +105,7 @@ fun AnimeEpisodeListItem(
     fileSize: Long?,
     // <-- AM (FILE_SIZE)
     modifier: Modifier = Modifier,
+    enhanced: Boolean = false,
 ) {
     val start = getSwipeAction(
         action = episodeSwipeStartAction,
@@ -134,7 +144,18 @@ fun AnimeEpisodeListItem(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .then(
-                    if (modernPalette.isModern) {
+                    if (enhanced) {
+                        Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                            .clip(shape)
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                            )
+                            .semantics { this.selected = selected }
+                    } else if (modernPalette.isModern) {
                         Modifier
                             .clip(shape)
                             .background(
@@ -154,8 +175,68 @@ fun AnimeEpisodeListItem(
                     onClick = onClick,
                     onLongClick = onLongClick,
                 )
+                .then(if (enhanced) Modifier.heightIn(min = 48.dp) else Modifier)
                 .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
         ) {
+            if (enhanced) {
+                val colors = MaterialTheme.colorScheme
+                val ink = if (selected) colors.onSecondaryContainer else colors.onSurface
+                if (selected) Icon(Icons.Outlined.Done, null, Modifier.padding(end = 4.dp), tint = ink)
+                if (!previewUrl.isNullOrBlank() && !selected) {
+                    AsyncImage(
+                        model = previewUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.padding(end = 8.dp).size(88.dp, 54.dp)
+                            .clip(MaterialTheme.shapes.small).background(colors.surfaceVariant),
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = ink, style = MaterialTheme.typography.titleSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (seen) Icon(Icons.Outlined.Visibility, null, Modifier.size(16.dp), tint = ink)
+                        Text(
+                            watchProgress ?: stringResource(
+                                if (seen) AMMR.strings.details_seen else AMMR.strings.details_unseen,
+                            ),
+                            color = ink,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    val metadata = listOfNotNull(
+                        if (fillermark) stringResource(AYMR.strings.filler) else null,
+                        date,
+                        scanlator,
+                    ).filter { it.isNotBlank() }
+                    if (metadata.isNotEmpty()) {
+                        Text(metadata.joinToString(" · "), color = ink, style = MaterialTheme.typography.bodySmall)
+                    }
+                    EpisodeSummary(seen, isAnyEpisodeSelected, summary, ink)
+                }
+                if (bookmark) {
+                    Icon(Icons.Filled.Bookmark, stringResource(MR.strings.action_filter_bookmarked), tint = ink)
+                }
+                val downloaded = downloadStateProvider() == Download.State.DOWNLOADED
+                if (downloaded || onDownloadClick != null) {
+                    val label = if (downloaded) stringResource(AMMR.strings.details_downloaded) else null
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        EpisodeDownloadIndicator(
+                            enabled = downloadIndicatorEnabled && onDownloadClick != null,
+                            downloadStateProvider = downloadStateProvider,
+                            downloadProgressProvider = downloadProgressProvider,
+                            onClick = { onDownloadClick?.invoke(it) },
+                            fileSize = null,
+                            modifier = Modifier.size(48.dp).semantics {
+                                if (label != null) stateDescription = label
+                            },
+                        )
+                        if (fileSize != null && downloaded) {
+                            Text(formatFileSize(fileSize), color = ink, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                return@Row
+            }
             // AY -->
             if (previewUrl.isNullOrBlank() && summary.isNullOrBlank()) {
                 SimpleEpisodeListItemImpl(
@@ -440,6 +521,7 @@ private fun EpisodeSummary(
     seen: Boolean,
     isAnyEpisodeSelected: Boolean,
     summary: String?,
+    ink: Color? = null,
 ) {
     var expandSummary by remember { mutableStateOf(false) }
     if (summary != null) {
@@ -452,7 +534,7 @@ private fun EpisodeSummary(
             fontSize = 10.sp,
             lineHeight = 11.sp,
             overflow = TextOverflow.Ellipsis,
-            color = LocalContentColor.current.copy(
+            color = ink ?: LocalContentColor.current.copy(
                 alpha = if (seen) DISABLED_ALPHA else SECONDARY_ALPHA,
             ),
             modifier = Modifier.padding(bottom = 4.dp, start = 4.dp, end = 4.dp)
@@ -461,6 +543,7 @@ private fun EpisodeSummary(
                         Modifier
                     } else {
                         Modifier.clickable { expandSummary = !expandSummary }
+                            .then(if (ink != null) Modifier.heightIn(min = 48.dp) else Modifier)
                     },
                 ),
         )

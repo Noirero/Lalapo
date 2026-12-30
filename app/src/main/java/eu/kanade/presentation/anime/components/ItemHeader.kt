@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +29,7 @@ fun ItemHeader(
     modifier: Modifier = Modifier,
     // AY -->
     fetchType: FetchType = FetchType.Episodes,
+    enhanced: Boolean = false,
     // <-- AY
 ) {
     Column(
@@ -37,6 +39,7 @@ fun ItemHeader(
                 enabled = enabled,
                 onClick = onClick,
             )
+            .then(if (enhanced) Modifier.heightIn(min = 48.dp) else Modifier)
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
     ) {
@@ -56,12 +59,12 @@ fun ItemHeader(
             color = MaterialTheme.colorScheme.onBackground,
         )
 
-        MissingEpisodesWarning(fetchType, missingItemsCount)
+        MissingEpisodesWarning(fetchType, missingItemsCount, enhanced)
     }
 }
 
 @Composable
-private fun MissingEpisodesWarning(fetchType: FetchType, count: Int) {
+private fun MissingEpisodesWarning(fetchType: FetchType, count: Int, enhanced: Boolean) {
     if (count == 0) {
         return
     }
@@ -77,6 +80,6 @@ private fun MissingEpisodesWarning(fetchType: FetchType, count: Int) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error.copy(alpha = SECONDARY_ALPHA),
+        color = MaterialTheme.colorScheme.error.copy(alpha = if (enhanced) 1f else SECONDARY_ALPHA),
     )
 }

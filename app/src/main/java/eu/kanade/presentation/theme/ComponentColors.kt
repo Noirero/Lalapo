@@ -49,6 +49,8 @@ internal fun ColorScheme.componentColors(): ColorScheme {
 
 internal fun ColorScheme.pageBackdrop() = background.copy(alpha = 0.88f)
 
+internal fun ColorScheme.detailsInfoFill() = surface.copy(alpha = 0.96f)
+
 internal fun Color.pressed(ink: Color) = ink.copy(alpha = 0.12f).compositeOver(this)
 
 internal fun Color.readableOn(fill: Color, minimum: Float = 4.5f): Color {

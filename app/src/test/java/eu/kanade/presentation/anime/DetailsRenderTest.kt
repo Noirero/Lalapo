@@ -1,0 +1,335 @@
+package eu.kanade.presentation.anime
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import aniyomi.domain.anime.model.SeasonAnime
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import coil3.asImage
+import coil3.decode.DataSource
+import coil3.intercept.Interceptor
+import coil3.request.ImageResult
+import coil3.request.SuccessResult
+import eu.kanade.domain.ui.ThemeKeys
+import eu.kanade.presentation.anime.components.ExpandableAnimeDescription
+import eu.kanade.presentation.theme.PaletteSelection
+import eu.kanade.presentation.theme.componentColors
+import eu.kanade.presentation.theme.palette.PalettePreset
+import eu.kanade.presentation.theme.palette.PaletteSource
+import eu.kanade.tachiyomi.animesource.model.FetchType
+import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.ui.anime.AnimeSeasonItem
+import eu.kanade.tachiyomi.ui.anime.EpisodeList
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import tachiyomi.domain.anime.model.Anime
+import tachiyomi.domain.episode.model.Episode
+import tachiyomi.domain.library.model.LibraryDisplayMode
+import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.source.model.StubSource
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.stringResource
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w432dp-h900dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@OptIn(DelicateCoilApi::class)
+class DetailsRenderTest {
+    @get:Rule
+    val compose = createComposeRule()
+    private val anime = Anime.create().copy(id = 12, source = 21, ogTitle = "Solstice", ogAuthor = "Studio Sun")
+    private val source = StubSource(21, "en", "Fixture")
+    private lateinit var loader: ImageLoader
+
+    @Before
+    fun artwork() {
+        val bitmap = Bitmap.createBitmap(80, 110, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.RED)
+        loader = ImageLoader.Builder(ApplicationProvider.getApplicationContext<Application>())
+            .components {
+                add(object : Interceptor {
+                    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+                        return SuccessResult(bitmap.asImage(), chain.request, DataSource.MEMORY)
+                    }
+                })
+            }
+            .build()
+        SingletonImageLoader.setUnsafe(loader)
+    }
+
+    @After
+    fun release() {
+        SingletonImageLoader.reset()
+        loader.shutdown()
+    }
+
+    @Test
+    fun bothLayoutsUseTheSameArtworkActionsProgressAndSynopsis() {
+        var layout by mutableStateOf(ThemeKeys.COMPACT)
+        val next = Episode.create().copy(id = 9, name = "Night", lastSecondSeen = 3000)
+        val taps = mutableListOf<String>()
+        var library = ""
+        var share = ""
+        var download = ""
+        var tracker = ""
+        compose.setContent {
+            val scheme = PaletteSelection(PalettePreset.CUSTOM, PaletteSource.MONOCHROME, "#FF0000")
+                .resolve(layout == ThemeKeys.EXPRESSIVE, false, null).scheme.componentColors()
+            MaterialTheme(colorScheme = scheme) {
+                library = stringResource(MR.strings.add_to_library)
+                share = stringResource(MR.strings.action_share)
+                download = stringResource(MR.strings.action_download)
+                tracker = stringResource(MR.strings.manga_tracking_tab)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    DetailsHero(anime, source.name, layout, 0.dp, { taps += "cover" }) { _, _ -> }
+                    DetailsActions(
+                        favorite = false,
+                        type = FetchType.Episodes,
+                        next = next,
+                        started = true,
+                        total = 12,
+                        trackingCount = 0,
+                        syncing = false,
+                        onLibrary = { taps += "library" },
+                        onWatch = { taps += "watch" },
+                        onTracker = { taps += "tracker" },
+                        onDownload = {},
+                        onShare = { taps += "share" },
+                        onWeb = {},
+                        onCopy = null,
+                        onInterval = null,
+                        onCategory = null,
+                    )
+                    DetailsProgress(8, 12, next)
+                    ExpandableAnimeDescription(
+                        false, "Two suns", { listOf("Fantasy") }, "", {}, {}, {}, emptyList(), {}, {},
+                        LibraryDisplayMode.List, concise = true,
+                    )
+                }
+            }
+        }
+        var previousWidth = 0
+        for (choice in listOf(ThemeKeys.COMPACT, ThemeKeys.EXPRESSIVE)) {
+            compose.runOnIdle { layout = choice }
+            compose.waitForIdle()
+            for (label in listOf(
+                "Solstice",
+                "Studio Sun",
+                "Source: Fixture",
+                "Two suns",
+                "Fantasy",
+                "Up next: Night",
+                "8 of 12 episodes watched",
+                download,
+            )) {
+                compose.onNodeWithText(label).assertExists()
+            }
+            val cover = compose.onNodeWithContentDescription("Open anime artwork")
+            compose.waitUntil(5000) {
+                val image = cover.captureToImage().toPixelMap()
+                image[image.width / 2, image.height / 2] == Color.Red
+            }
+            val width = cover.fetchSemanticsNode().size.width
+            assertTrue(width > previousWidth)
+            previousWidth = width
+            cover.performClick()
+            for (label in listOf(library, "Continue watching", tracker, share)) {
+                compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp).performClick()
+            }
+        }
+        val expected = listOf("cover", "library", "watch", "tracker", "share")
+        assertEquals(expected + expected, taps)
+    }
+
+    @Test
+    fun emptyBranchesRefreshAndResetKeepDifferentActions() {
+        for (type in FetchType.entries) {
+            assertNull(detailsEmpty(type, 3, true, false, false, false))
+            assertNull(detailsEmpty(type, 3, false, false, false, true))
+            assertEquals(DetailsEmpty.Source, detailsEmpty(type, 3, false, true, false, false))
+            assertEquals(DetailsEmpty.Offline, detailsEmpty(type, 0, false, false, true, true))
+            assertEquals(DetailsEmpty.Filtered, detailsEmpty(type, 0, false, false, false, true))
+            val expected = if (type == FetchType.Seasons) DetailsEmpty.Seasons else DetailsEmpty.Episodes
+            assertEquals(expected, detailsEmpty(type, 0, false, false, false, false))
+        }
+        var empty by mutableStateOf<DetailsEmpty?>(null)
+        var resets = 0
+        var retries = 0
+        var retry = ""
+        compose.setContent {
+            retry = stringResource(MR.strings.action_retry)
+            val value = empty
+            if (value == null) {
+                DetailsLoading(ThemeKeys.COMPACT)
+            } else {
+                DetailsMessage(value, {
+                    resets++
+                    true
+                }) { retries++ }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { empty = DetailsEmpty.Filtered }
+        compose.onNodeWithText("Reset filters").performClick()
+        compose.runOnIdle { empty = DetailsEmpty.Episodes }
+        compose.onNodeWithText("No episodes yet").assertIsDisplayed()
+        compose.onNodeWithText(retry).performClick()
+        compose.runOnIdle { empty = DetailsEmpty.Seasons }
+        compose.onNodeWithText("No seasons yet").assertIsDisplayed()
+        compose.onNodeWithText(retry).performClick()
+        compose.runOnIdle { empty = DetailsEmpty.Offline }
+        compose.onNodeWithText(retry).assertDoesNotExist()
+        compose.runOnIdle { empty = DetailsEmpty.Source }
+        compose.onNodeWithText("Source unavailable").assertIsDisplayed()
+        assertEquals(1, resets)
+        assertEquals(2, retries)
+    }
+
+    @Test
+    fun networkRetryDoesNotReplaceCachedData() {
+        val host = SnackbarHostState()
+        var retries = 0
+        var retry = ""
+        compose.setContent {
+            retry = stringResource(MR.strings.action_retry)
+            Column {
+                DetailsProgress(1, 2, null)
+                DetailsSnackbar(host) { retries++ }
+            }
+            LaunchedEffect(Unit) { host.showSnackbar("Timeout") }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Timeout", substring = true).assertExists()
+        compose.onNodeWithText(retry).performClick()
+        compose.onNodeWithText("1 of 2 episodes watched").assertIsDisplayed()
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun seasonRouteOpensTheSelectedChildInGridAndList() {
+        val child = anime.copy(id = 73, ogTitle = "Winter")
+        val season = AnimeSeasonItem(SeasonAnime(child, 12, 5, 1, 0, 0, 0, 0))
+        var flags by mutableStateOf(0L)
+        val opened = mutableListOf<Long>()
+        compose.setContent {
+            val parent = anime.copy(fetchType = FetchType.Seasons, seasonFlags = flags)
+            LazyVerticalGrid(GridCells.Fixed(2)) {
+                sharedSeasons(parent, listOf(season), 900, { opened += it.id }, null)
+            }
+        }
+        compose.onNodeWithText("Winter").performClick()
+        compose.runOnIdle { flags = 3L shl Anime.SEASON_GRID_DISPLAY_MODE_BIT_OFFSET }
+        compose.onNodeWithText("Winter").performClick()
+        assertEquals(listOf(73L, 73L), opened)
+    }
+
+    @Test
+    fun localPlaybackSelectionMissingRowsAndReturnToLongListKeepEpisodeIdentity() {
+        val items = List(1000) { index ->
+            val episode = Episode.create().copy(
+                id = index.toLong(),
+                name = "Item $index",
+                seen = index == 0,
+                bookmark = index == 1,
+                fillermark = index == 1,
+                lastSecondSeen = if (index == 1) 3000L else 0L,
+                totalSeconds = 60000L,
+            )
+            val download = if (index == 1 || index == 700) Download.State.DOWNLOADED else Download.State.NOT_DOWNLOADED
+            EpisodeList.Item(episode, download, 0)
+        }
+        var selected by mutableStateOf(false)
+        var returned by mutableStateOf(false)
+        var opened = -1L
+        var toggled = -1L
+        var filler = ""
+        var bookmark = ""
+        compose.setContent {
+            val grid = rememberLazyGridState()
+            val rows = items.toMutableList()
+            if (selected) rows[0] = rows[0].copy(selected = true)
+            if (returned) rows[700] = rows[700].copy(episode = rows[700].episode.copy(seen = true))
+            val episodes = listOf(EpisodeList.MissingCount("first", 2)) + rows
+            filler = stringResource(AYMR.strings.filler)
+            bookmark = stringResource(MR.strings.action_filter_bookmarked)
+            LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize().testTag("episodes"), state = grid) {
+                sharedEpisodeItems(
+                    enhanced = true,
+                    anime = anime,
+                    source = source,
+                    showFileSize = false,
+                    episodes = episodes,
+                    isAnyEpisodeSelected = selected,
+                    showSummaries = true,
+                    showPreviews = true,
+                    episodeSwipeStartAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
+                    episodeSwipeEndAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
+                    onEpisodeClicked = { ep, _ -> opened = ep.id },
+                    onDownloadEpisode = null,
+                    onEpisodeSelected = { item, _, _ -> toggled = item.id },
+                    onEpisodeSwipe = { _, _ -> },
+                )
+            }
+        }
+        compose.onNodeWithText("Watched").assertExists()
+        compose.onNodeWithText(filler, substring = true).assertExists()
+        compose.onNodeWithContentDescription(bookmark).assertExists()
+        compose.onNode(hasStateDescription("Downloaded"), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Item 700").assertDoesNotExist()
+        compose.runOnIdle { selected = true }
+        compose.onNodeWithText("Item 0").assertIsSelected()
+        compose.onNodeWithText("Item 1").performClick()
+        assertEquals(1L, toggled)
+        assertEquals(-1L, opened)
+        compose.runOnIdle { selected = false }
+        compose.onNodeWithTag("episodes").performScrollToIndex(701)
+        compose.onNodeWithText("Item 700").performClick()
+        assertEquals(700L, opened)
+        compose.runOnIdle { returned = true }
+        compose.onNodeWithText("Item 700").assertIsDisplayed()
+        compose.onNodeWithText("Watched").assertIsDisplayed()
+    }
+}

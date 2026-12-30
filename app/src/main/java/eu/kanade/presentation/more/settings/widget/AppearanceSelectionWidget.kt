@@ -118,6 +118,8 @@ internal fun AppearanceSelectionWidget(uiPreferences: UiPreferences) {
                 }
             }
 
+            SelectionLabel(stringResource(AMMR.strings.details_layout))
+            DetailsLayoutPicker(uiPreferences)
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     .toggleable(amoled, enabled = themeMode != ThemeMode.LIGHT, role = Role.Switch) {

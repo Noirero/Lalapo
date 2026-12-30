@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
@@ -302,7 +303,7 @@ fun AnimeActionRow(
 }
 
 @Composable
-private fun AnimeMoreActionButton(
+internal fun AnimeMoreActionButton(
     onWebViewClicked: (() -> Unit)?,
     onCopyLinkClicked: (() -> Unit)?,
     onEditIntervalClicked: (() -> Unit)?,
@@ -380,6 +381,7 @@ fun ExpandableAnimeDescription(
     relatedDisplayMode: LibraryDisplayMode,
     // <-- AY
     modifier: Modifier = Modifier,
+    concise: Boolean = false,
 ) {
     Column(modifier = modifier) {
         val (expanded, onExpanded) = rememberSaveable {
@@ -392,7 +394,22 @@ fun ExpandableAnimeDescription(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .clickableNoIndication { onExpanded(!expanded) }
 
-        if (LocalModernVisualPalette.current.isModern) {
+        if (concise && !expanded) {
+            Row(
+                Modifier.fillMaxWidth().clickableNoIndication { onExpanded(true) }
+                    .sizeIn(minHeight = 48.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = desc,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(Icons.Outlined.ExpandMore, stringResource(MR.strings.manga_info_expand))
+            }
+        } else if (LocalModernVisualPalette.current.isModern) {
             ModernSurface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -441,8 +458,8 @@ fun ExpandableAnimeDescription(
         if (!tags.isNullOrEmpty()) {
             Box(
                 modifier = Modifier
-                    .padding(top = 8.dp)
-                    .padding(vertical = 12.dp)
+                    .padding(top = if (concise) 0.dp else 8.dp)
+                    .padding(vertical = if (concise) 0.dp else 12.dp)
                     .animateContentSize(animationSpec = spring())
                     .fillMaxWidth(),
             ) {
