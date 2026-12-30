@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.connection.components.ConnectionLogoIcon
 import eu.kanade.presentation.more.settings.LocalPreferenceHighlighted
+import eu.kanade.presentation.theme.LocalModernVisualPalette
 import eu.kanade.tachiyomi.data.connection.Connection
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -55,7 +56,7 @@ fun ConnectionPreferenceWidget(
                     modifier = Modifier
                         .padding(4.dp)
                         .size(32.dp),
-                    tint = Color(0xFF4CAF50),
+                    tint = LocalModernVisualPalette.current.componentScheme?.primary ?: Color(0xFF4CAF50),
                     contentDescription = stringResource(MR.strings.login_success),
                 )
             }

@@ -1,9 +1,12 @@
 package eu.kanade.tachiyomi.ui.browse.extension.details
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
+import android.widget.CompoundButton
+import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
@@ -28,6 +32,7 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceScreen
 import androidx.preference.forEach
 import androidx.preference.getOnBindEditTextListener
+import androidx.recyclerview.widget.RecyclerView
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.core.util.ifSourcesLoaded
@@ -37,6 +42,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.sourcePreferences
 import eu.kanade.tachiyomi.data.preference.SharedPreferencesDataStore
+import eu.kanade.tachiyomi.ui.base.delegate.currentComponentScheme
 import eu.kanade.tachiyomi.widget.TachiyomiTextInputEditText.Companion.setIncognito
 import mihon.app.di.appGraph
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -126,6 +132,27 @@ class SourcePreferencesFragment : PreferenceFragmentCompat() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = populateScreen()
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val colors = requireContext().currentComponentScheme() ?: return
+        listView.setBackgroundColor(colors.surface.toArgb())
+        val checked = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(colors.primary.toArgb(), colors.outline.toArgb()),
+        )
+        listView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+            override fun onChildViewAttachedToWindow(row: View) {
+                row.findViewById<TextView>(android.R.id.title)?.setTextColor(colors.onSurface.toArgb())
+                row.findViewById<TextView>(android.R.id.summary)?.setTextColor(colors.onSurfaceVariant.toArgb())
+                (row.findViewById<View>(android.R.id.checkbox) as? CompoundButton)?.buttonTintList = checked
+                val toggle = row.findViewById<View>(androidx.preference.R.id.switchWidget)
+                (toggle as? androidx.appcompat.widget.SwitchCompat)?.thumbTintList = checked
+            }
+
+            override fun onChildViewDetachedFromWindow(view: View) = Unit
+        })
     }
 
     private fun populateScreen(): PreferenceScreen {

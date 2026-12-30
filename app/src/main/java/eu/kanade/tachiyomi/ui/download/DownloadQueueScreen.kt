@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.download
 
 import android.view.LayoutInflater
+import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -51,7 +53,9 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.presentation.components.NestedMenuItem
+import eu.kanade.presentation.theme.LocalModernVisualPalette
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.databinding.DownloadListBinding
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.i18n.MR
@@ -252,13 +256,19 @@ object DownloadQueueScreen : Screen() {
             val top = with(density) { contentPadding.calculateTopPadding().toPx().roundToInt() }
             val right = with(density) { contentPadding.calculateRightPadding(layoutDirection).toPx().roundToInt() }
             val bottom = with(density) { contentPadding.calculateBottomPadding().toPx().roundToInt() }
+            val colors = LocalModernVisualPalette.current.componentScheme
 
             Box(modifier = Modifier.nestedScroll(nestedScrollConnection)) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth(),
                     factory = { context ->
-                        viewModel.controllerBinding = DownloadListBinding.inflate(LayoutInflater.from(context))
-                        viewModel.adapter = DownloadAdapter(viewModel.listener)
+                        val themed = if (colors != null) {
+                            ContextThemeWrapper(context, R.style.Theme_Tachiyomi_Monochrome)
+                        } else {
+                            context
+                        }
+                        viewModel.controllerBinding = DownloadListBinding.inflate(LayoutInflater.from(themed))
+                        viewModel.adapter = DownloadAdapter(viewModel.listener, colors)
                         viewModel.controllerBinding.root.adapter = viewModel.adapter
                         viewModel.adapter?.isHandleDragEnabled = true
                         viewModel.controllerBinding.root.layoutManager = LinearLayoutManager(context)
@@ -276,7 +286,8 @@ object DownloadQueueScreen : Screen() {
 
                         viewModel.controllerBinding.root
                     },
-                    update = {
+                    update = { list ->
+                        if (colors != null) list.setBackgroundColor(colors.background.toArgb())
                         viewModel.controllerBinding.root
                             .updatePadding(
                                 left = left,

@@ -33,6 +33,9 @@ data class ModernVisualPalette(
     val glow: Color,
     val accentGradientContentColor: Color,
     val glassSurfaceAlpha: Float,
+    // Only the new palette path provides these roles. Authored legacy colors remain unchanged.
+    val componentScheme: ColorScheme? = null,
+    val wallpaperHidden: Boolean = false,
 ) {
     companion object {
         val Standard = ModernVisualPalette(
@@ -104,6 +107,23 @@ internal data class ModernGlassPalette(
  * existing Modern theme resolver.
  */
 internal fun ModernVisualPalette.resolveGlassPalette(colorScheme: ColorScheme): ModernGlassPalette {
+    componentScheme?.let { scheme ->
+        return ModernGlassPalette(
+            surface = surfaceGradientStart,
+            surfaceStrong = surfaceGradientEnd,
+            railSurface = scheme.surfaceContainer,
+            border = scheme.outline,
+            borderStrong = scheme.primary,
+            selectedSurface = activeGradientStart,
+            selectedBorder = scheme.primary,
+            innerHighlight = activeGradientEnd,
+            glow = glow,
+            selectedGlow = glow,
+            cardGlow = glow,
+            content = scheme.onSurface,
+            contentMuted = scheme.onSurfaceVariant,
+        )
+    }
     val isLight = colorScheme.background.luminance() >= 0.5f
 
     // Port the approved Normal-Favourites role strengths while keeping Lalapo's semantic scheme

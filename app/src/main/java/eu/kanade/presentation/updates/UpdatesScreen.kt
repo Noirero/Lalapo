@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
@@ -27,6 +28,7 @@ import eu.kanade.presentation.anime.components.AnimeBottomActionMenu
 import eu.kanade.presentation.anime.components.EpisodeDownloadAction
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
+import eu.kanade.presentation.theme.LocalModernVisualPalette
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.updates.UpdatesItem
 import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel
@@ -134,8 +136,19 @@ fun UpdatesTopBar(
                 listOf(
                     AppBar.Action(
                         title = stringResource(MR.strings.action_filter),
-                        icon = Icons.Outlined.FilterList,
-                        iconTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current,
+                        icon = if (hasFilters &&
+                            LocalModernVisualPalette.current.componentScheme != null
+                        ) {
+                            Icons.Filled.Check
+                        } else {
+                            Icons.Outlined.FilterList
+                        },
+                        iconTint = if (hasFilters) {
+                            LocalModernVisualPalette.current.componentScheme?.primary
+                                ?: MaterialTheme.colorScheme.active
+                        } else {
+                            LocalContentColor.current
+                        },
                         onClick = onFilterClicked,
                     ),
                     AppBar.Action(

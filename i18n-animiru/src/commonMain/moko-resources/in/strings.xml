@@ -35,4 +35,5 @@
     <string name="theme_hue">Corak</string>
     <string name="theme_saturation">Saturasi</string>
     <string name="theme_value">Kecerahan</string>
+    <string name="am_private_session_banner">Private Session aktif</string>
 </resources>

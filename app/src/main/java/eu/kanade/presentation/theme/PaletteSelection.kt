@@ -44,21 +44,29 @@ internal data class PaletteSelection(val preset: PalettePreset, val source: Pale
     }
 }
 
-internal fun PaletteEffects.asVisualPalette(dark: Boolean) = ModernVisualPalette(
-    isModern = true,
-    backgroundGradientStart = backgroundGradientStart,
-    backgroundGradientMiddle = backgroundGradientMiddle,
-    backgroundGradientEnd = backgroundGradientEnd,
-    surfaceGradientStart = surfaceGradientStart,
-    surfaceGradientMiddle = surfaceGradientMiddle,
-    surfaceGradientEnd = surfaceGradientEnd,
-    accentGradientStart = accentGradientStart,
-    accentGradientMiddle = accentGradientMiddle,
-    accentGradientEnd = accentGradientEnd,
-    activeGradientStart = activeGradientStart,
-    activeGradientEnd = activeGradientEnd,
-    borderHighlight = borderHighlight,
-    glow = glow,
-    accentGradientContentColor = onButton,
-    glassSurfaceAlpha = if (dark) 0.92f else 0.84f,
-)
+internal fun PaletteEffects.asVisualPalette(scheme: ColorScheme): ModernVisualPalette {
+    val components = scheme.componentColors()
+    val panels =
+        readableGradient(listOf(surfaceGradientStart, surfaceGradientMiddle, surfaceGradientEnd), components.onSurface)
+    val action = readableGradient(listOf(accentGradientStart, accentGradientMiddle, accentGradientEnd), onButton)
+    val active = readableGradient(listOf(activeGradientStart, activeGradientEnd), onButton)
+    return ModernVisualPalette(
+        isModern = true,
+        componentScheme = components,
+        backgroundGradientStart = backgroundGradientStart,
+        backgroundGradientMiddle = backgroundGradientMiddle,
+        backgroundGradientEnd = backgroundGradientEnd,
+        surfaceGradientStart = panels.first(),
+        surfaceGradientMiddle = panels[1],
+        surfaceGradientEnd = panels.last(),
+        accentGradientStart = action.first(),
+        accentGradientMiddle = action[1],
+        accentGradientEnd = action.last(),
+        activeGradientStart = active.first(),
+        activeGradientEnd = active.last(),
+        borderHighlight = borderHighlight,
+        glow = glow,
+        accentGradientContentColor = onButton,
+        glassSurfaceAlpha = 1f,
+    )
+}

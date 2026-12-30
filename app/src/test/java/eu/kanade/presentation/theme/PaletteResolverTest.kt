@@ -41,10 +41,10 @@ class PaletteResolverTest {
                     assertEquals(expected.scheme.surface, actual.scheme.surface)
                     assertEquals(expected.effects, actual.effects)
                     val fx = requireNotNull(actual.effects)
-                    val visual = fx.asVisualPalette(dark)
+                    val visual = fx.asVisualPalette(actual.scheme)
                     assertEquals(fx.onButton, visual.accentGradientContentColor)
-                    assertEquals(fx.accentGradientEnd, visual.accentGradientEnd)
-                    assertEquals(fx.surfaceGradientStart, visual.surfaceGradientStart)
+                    assertEquals(expected.scheme.componentColors().primary, visual.componentScheme?.primary)
+                    assertEquals(fx.glow, visual.glow)
                     assertTrue(visual.isModern)
                     if (source == PaletteSource.EXPRESSIVE) {
                         val fallback = selection.copy(source = PaletteSource.MATCH_THEME)

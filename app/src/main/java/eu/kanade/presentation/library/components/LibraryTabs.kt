@@ -110,6 +110,7 @@ internal fun LibraryTabs(
                 TabText(
                     text = category.visualName,
                     badgeCount = getItemCountForCategory(category),
+                    badgeColor = modernPalette.componentScheme?.surfaceContainerHigh,
                 )
             }
         }

@@ -15,6 +15,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRowScope
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -46,7 +47,7 @@ internal fun Modifier.modernSurfaceTreatment(
     val palette = LocalModernVisualPalette.current
     if (!palette.isModern) return this
 
-    if (LocalModernArtworkIdentity.current == ModernArtworkIdentity.CUSTOM_WAVES) {
+    if (palette.componentScheme != null || LocalModernArtworkIdentity.current == ModernArtworkIdentity.CUSTOM_WAVES) {
         val accent = palette.resolveAccentPalette(LocalCinematicAccentPalette.current)
         val brush = if (selected) {
             Brush.horizontalGradient(listOf(accent.activeGradientStart, accent.activeGradientEnd))
@@ -65,7 +66,12 @@ internal fun Modifier.modernSurfaceTreatment(
                 if (drawBorder) {
                     Modifier.border(
                         width = 1.dp,
-                        color = if (selected) accent.glow else accent.borderHighlight,
+                        color = when {
+                            palette.componentScheme != null && selected -> accent.accentGradientContentColor
+                            palette.componentScheme != null -> palette.componentScheme.outline
+                            selected -> accent.glow
+                            else -> accent.borderHighlight
+                        },
                         shape = shape,
                     )
                 } else {
@@ -128,6 +134,9 @@ internal fun Modifier.modernBorderHighlight(
 ): Modifier {
     val palette = LocalModernVisualPalette.current
     if (!palette.isModern) return this
+    palette.componentScheme?.let {
+        return border(1.dp, if (emphasized) it.primary else it.outline, shape)
+    }
 
     if (LocalModernArtworkIdentity.current == ModernArtworkIdentity.CUSTOM_WAVES) {
         val accent = palette.resolveAccentPalette(LocalCinematicAccentPalette.current)
@@ -152,6 +161,7 @@ internal fun Modifier.modernCoverTreatment(
 ): Modifier {
     val palette = LocalModernVisualPalette.current
     if (!palette.isModern) return this
+    palette.componentScheme?.let { return clip(shape).border(1.dp, it.outline, shape) }
 
     if (LocalModernArtworkIdentity.current == ModernArtworkIdentity.CUSTOM_WAVES) {
         val accent = palette.resolveAccentPalette(LocalCinematicAccentPalette.current)
@@ -229,6 +239,12 @@ internal fun ModernPrimaryButton(
             modifier = modifier,
             enabled = enabled,
             shape = shape,
+            colors = palette.componentScheme?.let {
+                ButtonDefaults.buttonColors(
+                    disabledContainerColor = it.surfaceVariant,
+                    disabledContentColor = it.onSurfaceVariant,
+                )
+            } ?: ButtonDefaults.buttonColors(),
             content = content,
         )
         return
@@ -272,6 +288,12 @@ internal fun ModernTonalButton(
 ) {
     FilledTonalButton(
         onClick = onClick,
+        colors = LocalModernVisualPalette.current.componentScheme?.let {
+            ButtonDefaults.filledTonalButtonColors(
+                disabledContainerColor = it.surfaceVariant,
+                disabledContentColor = it.onSurfaceVariant,
+            )
+        } ?: ButtonDefaults.filledTonalButtonColors(),
         modifier = modifier.then(
             if (enabled) {
                 Modifier.modernBorderHighlight(shape = shape)
@@ -297,6 +319,14 @@ internal fun ModernMetadataChip(
     SuggestionChip(
         onClick = onClick,
         label = label,
+        colors = LocalModernVisualPalette.current.componentScheme?.let {
+            SuggestionChipDefaults.suggestionChipColors(
+                containerColor = it.surfaceContainer,
+                labelColor = it.onSurface,
+                disabledContainerColor = it.surfaceVariant,
+                disabledLabelColor = it.onSurfaceVariant,
+            )
+        } ?: SuggestionChipDefaults.suggestionChipColors(),
         modifier = modifier.then(
             if (enabled) {
                 Modifier.modernBorderHighlight(
@@ -357,7 +387,16 @@ internal fun SingleChoiceSegmentedButtonRowScope.ModernSegmentedButton(
                 activeBorderColor = Color.Transparent,
             )
         } else {
-            SegmentedButtonDefaults.colors()
+            palette.componentScheme?.let {
+                SegmentedButtonDefaults.colors(
+                    inactiveContainerColor = it.surfaceContainer,
+                    inactiveContentColor = it.onSurface,
+                    disabledActiveContentColor = it.onSurfaceVariant,
+                    disabledInactiveContentColor = it.onSurfaceVariant,
+                    disabledActiveContainerColor = it.surfaceVariant,
+                    disabledInactiveContainerColor = it.surfaceVariant,
+                )
+            } ?: SegmentedButtonDefaults.colors()
         },
         label = label,
     )

@@ -21,8 +21,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Pustaka chrome authored for the six owner reference images.
  *
- * This is deliberately separate from Material semantics and the wallpaper. Only the Library
- * and its shared bottom navigation opt in; Classic and user-defined Custom do not.
+ * Artwork owns geometry and ornaments. Only previous themes use the original preset colors.
  */
 @Immutable
 internal data class ModernLibraryChrome(
@@ -49,6 +48,8 @@ internal data class ModernLibraryChrome(
     val cardShape: Shape,
     val cardAspectRatio: Float,
     val setSelectorWeight: Float,
+    val focusBorder: Color = selectedBorder,
+    val usesPalette: Boolean = false,
 )
 
 private val roundControl = RoundedCornerShape(24.dp)
@@ -226,7 +227,7 @@ private object Presets {
 internal fun modernLibraryNeedsLightStatusBarIcons(
     palette: ModernVisualPalette,
     identity: ModernArtworkIdentity?,
-): Boolean = palette.isModern && when (identity) {
+): Boolean = palette.isModern && palette.componentScheme == null && when (identity) {
     ModernArtworkIdentity.SAKURA_BLOSSOM,
     ModernArtworkIdentity.CYAN_WATER_SKY,
     ModernArtworkIdentity.EMERALD_FOLIAGE,
@@ -239,15 +240,37 @@ internal fun resolveModernLibraryChrome(
     identity: ModernArtworkIdentity?,
 ): ModernLibraryChrome? {
     if (!palette.isModern) return null
-    return when (identity) {
+    val authored = when (identity) {
         ModernArtworkIdentity.LALAPO_AURORA -> Presets.lalapo
         ModernArtworkIdentity.SAKURA_BLOSSOM -> Presets.sakura
         ModernArtworkIdentity.VIOLET_MOON_AURORA -> Presets.violet
         ModernArtworkIdentity.CYAN_WATER_SKY -> Presets.cyan
         ModernArtworkIdentity.EMERALD_FOLIAGE -> Presets.emerald
         ModernArtworkIdentity.AMBER_MAPLE_SUNSET -> Presets.amber
-        ModernArtworkIdentity.CUSTOM_WAVES, null -> null
+        ModernArtworkIdentity.CUSTOM_WAVES, null -> return null
     }
+    val scheme = palette.componentScheme ?: return authored
+    val start = palette.surfaceGradientStart
+    val end = palette.surfaceGradientEnd
+    val limitingPanel = listOf(start, end).gradientLimit(scheme.onSurface).pressed(scheme.onSurface)
+    val border = scheme.outline.readableOn(limitingPanel, 3f)
+    val muted = scheme.onSurfaceVariant.readableOn(limitingPanel)
+    return authored.copy(
+        surfaceStart = start,
+        surfaceEnd = end,
+        border = border,
+        borderGlow = palette.glow,
+        selectedStart = palette.activeGradientStart,
+        selectedEnd = palette.activeGradientEnd,
+        selectedBorder = palette.accentGradientContentColor,
+        content = scheme.onSurface,
+        contentMuted = muted,
+        selectedContent = palette.accentGradientContentColor,
+        titleColor = scheme.primary.readableOn(limitingPanel),
+        headerSubtitleColor = muted,
+        focusBorder = scheme.primary.readableOn(limitingPanel, 3f),
+        usesPalette = true,
+    )
 }
 
 /**
@@ -281,7 +304,11 @@ internal fun Modifier.modernLibraryChromeSurface(
     )
     .border(
         width = 1.dp,
-        color = if (selected || emphasized) chrome.selectedBorder else chrome.border,
+        color = when {
+            selected -> chrome.selectedBorder
+            emphasized -> chrome.focusBorder
+            else -> chrome.border
+        },
         shape = shape,
     )
 
@@ -302,13 +329,30 @@ internal fun Modifier.modernLibraryActionSurface(
             is Outline.Generic -> outline.path
         }
         val highlight = Brush.linearGradient(
-            colors = listOf(chrome.selectedBorder, chrome.borderGlow, chrome.selectedBorder),
+            colors = if (chrome.usesPalette) {
+                val stroke = if (selected) chrome.selectedBorder else chrome.border
+                listOf(stroke, stroke)
+            } else {
+                listOf(chrome.selectedBorder, chrome.borderGlow, chrome.selectedBorder)
+            },
             start = Offset.Zero,
             end = Offset(size.width, size.height),
         )
         onDrawWithContent {
             drawContent()
-            drawPath(path, highlight, style = Stroke(width = 1.5.dp.toPx()))
+            drawPath(
+                path,
+                highlight,
+                style = Stroke(
+                    width = if (chrome.usesPalette &&
+                        selected
+                    ) {
+                        4.dp.toPx()
+                    } else {
+                        1.5.dp.toPx()
+                    },
+                ),
+            )
         }
     }
 

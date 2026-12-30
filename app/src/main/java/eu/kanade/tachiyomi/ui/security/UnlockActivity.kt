@@ -1,11 +1,15 @@
 package eu.kanade.tachiyomi.ui.security
 
+import android.content.res.ColorStateList
 import android.os.Bundle
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.biometric.BiometricPrompt
+import androidx.compose.ui.graphics.toArgb
 import androidx.fragment.app.FragmentActivity
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegate
+import eu.kanade.tachiyomi.ui.base.delegate.currentComponentScheme
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.isAuthenticationSupported
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.startAuthentication
@@ -34,6 +38,18 @@ class UnlockActivity : BaseActivity() {
                 .setNegativeButton(stringResource(MR.strings.action_cancel)) { _, _ -> finishAffinity() }
                 .setOnCancelListener { finishAffinity() }
                 .show()
+                .also { dialog ->
+                    currentComponentScheme()?.let { colors ->
+                        dialog.window?.decorView?.backgroundTintList =
+                            ColorStateList.valueOf(colors.surfaceContainerHigh.toArgb())
+                        dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(colors.onSurface.toArgb())
+                        dialog.findViewById<TextView>(
+                            androidx.appcompat.R.id.alertTitle,
+                        )?.setTextColor(colors.onSurface.toArgb())
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(colors.primary.toArgb())
+                        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(colors.primary.toArgb())
+                    }
+                }
             return
         }
         startAuthentication(
