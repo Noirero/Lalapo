@@ -24,6 +24,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,7 +44,9 @@ import coil3.request.ErrorResult
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import eu.kanade.domain.ui.ThemeKeys
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.anime.components.ExpandableAnimeDescription
+import eu.kanade.presentation.more.settings.widget.DetailsLayoutPicker
 import eu.kanade.presentation.theme.PaletteSelection
 import eu.kanade.presentation.theme.componentColors
 import eu.kanade.presentation.theme.palette.PalettePreset
@@ -65,6 +68,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
 import tachiyomi.domain.library.model.LibraryDisplayMode
@@ -114,6 +118,23 @@ class DetailsRenderTest {
     fun release() {
         SingletonImageLoader.reset()
         loader.shutdown()
+    }
+
+    @Test
+    fun pickerLeavesUpgradesAloneUntilAnExplicitChoice() {
+        val preferences = UiPreferences(InMemoryPreferenceStore())
+        compose.setContent { DetailsLayoutPicker(preferences) }
+        compose.onNodeWithText("Previous layout").assertIsSelected()
+        assertTrue(!preferences.detailsLayout.isSet())
+        for ((label, key) in listOf(
+            "Compact" to ThemeKeys.COMPACT,
+            "Expressive" to ThemeKeys.EXPRESSIVE,
+            "Previous layout" to ThemeKeys.PREVIOUS,
+        )) {
+            compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp).performClick()
+            compose.onNodeWithText(label).assertIsSelected()
+            assertEquals(key, preferences.detailsLayout.get())
+        }
     }
 
     @Test
@@ -309,17 +330,28 @@ class DetailsRenderTest {
         val child = anime.copy(id = 73, ogTitle = "Winter")
         val season = AnimeSeasonItem(SeasonAnime(child, 12, 5, 1, 0, 0, 0, 0))
         var flags by mutableStateOf(0L)
+        var layout by mutableStateOf(ThemeKeys.COMPACT)
         val opened = mutableListOf<Long>()
         compose.setContent {
             val parent = anime.copy(fetchType = FetchType.Seasons, seasonFlags = flags)
-            LazyVerticalGrid(GridCells.Fixed(2)) {
-                sharedSeasons(parent, listOf(season), 900, { opened += it.id }, null)
+            Column {
+                DetailsHero(parent, source.name, layout, 0.dp, {}) { _, _ -> }
+                LazyVerticalGrid(GridCells.Fixed(2)) {
+                    sharedSeasons(parent, listOf(season), 900, { opened += it.id }, null)
+                }
             }
         }
-        compose.onNodeWithText("Winter").performClick()
-        compose.runOnIdle { flags = 3L shl Anime.SEASON_GRID_DISPLAY_MODE_BIT_OFFSET }
-        compose.onNodeWithText("Winter").performClick()
-        assertEquals(listOf(73L, 73L), opened)
+        for (choice in listOf(ThemeKeys.COMPACT, ThemeKeys.EXPRESSIVE)) {
+            compose.runOnIdle {
+                layout = choice
+                flags = 0L
+            }
+            compose.onNodeWithText("Solstice").assertIsDisplayed()
+            compose.onNodeWithText("Winter").performClick()
+            compose.runOnIdle { flags = 3L shl Anime.SEASON_GRID_DISPLAY_MODE_BIT_OFFSET }
+            compose.onNodeWithText("Winter").performClick()
+        }
+        assertEquals(List(4) { 73L }, opened)
     }
 
     @Test
@@ -338,6 +370,7 @@ class DetailsRenderTest {
             EpisodeList.Item(episode, download, 0)
         }
         var selected by mutableStateOf(false)
+        var layout by mutableStateOf(ThemeKeys.COMPACT)
         var returned by mutableStateOf(false)
         var opened = -1L
         var toggled = -1L
@@ -352,6 +385,7 @@ class DetailsRenderTest {
             filler = stringResource(AYMR.strings.filler)
             bookmark = stringResource(MR.strings.action_filter_bookmarked)
             LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize().testTag("episodes"), state = grid) {
+                item(key = "hero") { DetailsHero(anime, source.name, layout, 0.dp, {}) { _, _ -> } }
                 sharedEpisodeItems(
                     enhanced = true,
                     anime = anime,
@@ -370,9 +404,14 @@ class DetailsRenderTest {
                 )
             }
         }
-        compose.onNodeWithText("Watched").assertExists()
+        for (choice in listOf(ThemeKeys.COMPACT, ThemeKeys.EXPRESSIVE)) {
+            compose.runOnIdle { layout = choice }
+            compose.onNodeWithText("Solstice").assertIsDisplayed()
+            compose.onNodeWithText("Watched").assertExists()
+            compose.onNode(hasText("Item 2") and hasText("Unwatched")).assertExists()
+            compose.onNodeWithText("0:03/1:00").assertExists()
+        }
         compose.onNodeWithText("Missing 2 episodes").assertExists()
-        compose.onNodeWithText("0:03/1:00").assertExists()
         compose.onNodeWithText(filler, substring = true).assertExists()
         compose.onNodeWithContentDescription(bookmark).assertExists()
         compose.onNode(hasStateDescription("Downloaded"), useUnmergedTree = true).assertExists()
@@ -383,7 +422,7 @@ class DetailsRenderTest {
         assertEquals(1L, toggled)
         assertEquals(-1L, opened)
         compose.runOnIdle { selected = false }
-        compose.onNodeWithTag("episodes").performScrollToIndex(701)
+        compose.onNodeWithTag("episodes").performScrollToIndex(702)
         compose.onNodeWithText("Item 700").performClick()
         assertEquals(700L, opened)
         compose.runOnIdle { returned = true }

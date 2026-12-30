@@ -54,6 +54,9 @@ internal fun AnimeDetailsSegmentedNavigation(
     }
 }
 
+internal fun watchingProgress(watched: Int, total: Int): Float =
+    if (total <= 0) 0f else (watched.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+
 @Composable
 internal fun AnimeWatchingProgressCard(
     watched: Int,
@@ -62,7 +65,7 @@ internal fun AnimeWatchingProgressCard(
 ) {
     if (total <= 0) return
 
-    val progress = (watched.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    val progress = watchingProgress(watched, total)
 
     ModernSurface(
         modifier = modifier.fillMaxWidth(),

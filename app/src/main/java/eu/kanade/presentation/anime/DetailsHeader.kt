@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -54,6 +55,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import eu.kanade.domain.ui.ThemeKeys
 import eu.kanade.presentation.anime.components.AnimeMoreActionButton
+import eu.kanade.presentation.anime.components.watchingProgress
 import eu.kanade.presentation.components.DownloadDropdownMenu
 import eu.kanade.presentation.theme.detailsInfoFill
 import eu.kanade.tachiyomi.animesource.model.FetchType
@@ -130,7 +132,7 @@ internal fun DetailsHero(
                     @Composable
                     fun label(text: String, style: TextStyle, global: Boolean) {
                         Box(
-                            Modifier.heightIn(min = 48.dp).combinedClickable(
+                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).combinedClickable(
                                 onClick = { search(text, global) },
                                 onLongClick = { context.copyToClipboard(text, text) },
                             ),
@@ -318,7 +320,7 @@ internal fun DetailsProgress(watched: Int, total: Int, next: Episode?) {
                 style = MaterialTheme.typography.labelLarge,
             )
             LinearProgressIndicator(
-                progress = { if (total == 0) 0f else watched.toFloat() / total },
+                progress = { watchingProgress(watched, total) },
                 modifier = Modifier.fillMaxWidth(),
             )
             if (next != null && next.name.isNotBlank()) {

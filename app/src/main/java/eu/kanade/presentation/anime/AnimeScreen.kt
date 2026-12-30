@@ -109,6 +109,11 @@ import tachiyomi.source.local.isLocal
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+private fun AnimeViewModel.State.Success.watchedCount() = when (anime.fetchType) {
+    FetchType.Episodes -> episodes.count { it.episode.seen }
+    FetchType.Seasons -> seasons.sumOf { it.seasonAnime.seenCount }.toInt()
+}
+
 @Composable
 internal fun AnimeScreen(
     state: AnimeViewModel.State.Success,
@@ -203,16 +208,8 @@ internal fun AnimeScreen(
         { top ->
             val anime = state.anime
             val episodes = anime.fetchType == FetchType.Episodes
-            val watched = remember(state.episodes, state.seasons) {
-                if (episodes) {
-                    state.episodes.count {
-                        it.episode.seen
-                    }
-                } else {
-                    state.seasons.sumOf { it.seasonAnime.seenCount }.toInt()
-                }
-            }
-            val total = remember(state.episodes, state.seasons) {
+            val watched = remember(episodes, state.episodes, state.seasons) { state.watchedCount() }
+            val total = remember(episodes, state.episodes, state.seasons) {
                 if (episodes) state.episodes.size else state.seasons.sumOf { it.seasonAnime.totalCount }.toInt()
             }
             val next = details.next?.takeIf { details.canPlay(state, it) }
@@ -715,7 +712,7 @@ private fun AnimeScreenSmallImpl(
                             ) {
                                 ProvideCinematicAccentPalette(cinematicAccentPalette) {
                                     AnimeWatchingProgressCard(
-                                        watched = state.episodes.count { it.episode.seen },
+                                        watched = state.watchedCount(),
                                         total = state.episodes.size,
                                         modifier = Modifier
                                             .ignorePadding(offsetGridPaddingPx)
@@ -1092,7 +1089,7 @@ private fun AnimeScreenLargeImpl(
                                     )
                                     if (state.anime.fetchType == FetchType.Episodes && state.episodes.isNotEmpty()) {
                                         AnimeWatchingProgressCard(
-                                            watched = state.episodes.count { it.episode.seen },
+                                            watched = state.watchedCount(),
                                             total = state.episodes.size,
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                         )
