@@ -56,12 +56,20 @@ import coil3.request.SuccessResult
 import coil3.size.Size
 import eu.kanade.domain.ui.ThemeKeys
 import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.domain.ui.model.AppTheme
+import eu.kanade.domain.ui.model.DesignStyle
+import eu.kanade.domain.ui.model.ModernThemePreset
 import eu.kanade.presentation.anime.components.AnimeEpisodeListItem
 import eu.kanade.presentation.anime.components.AnimeToolbar
 import eu.kanade.presentation.anime.components.ExpandableAnimeDescription
 import eu.kanade.presentation.anime.components.ItemHeader
+import eu.kanade.presentation.components.AppStateBanners
 import eu.kanade.presentation.more.settings.widget.DetailsLayoutPicker
+import eu.kanade.presentation.theme.BaseTachiyomiTheme
+import eu.kanade.presentation.theme.LocalPersonalWallpaper
 import eu.kanade.presentation.theme.PaletteSelection
+import eu.kanade.presentation.theme.WallpaperImages
+import eu.kanade.presentation.theme.WallpaperRevision
 import eu.kanade.presentation.theme.componentColors
 import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
@@ -119,6 +127,7 @@ class DetailsRenderTest {
     private val broken = anime.copy(id = 33, ogTitle = "No art")
     private val landscape = anime.copy(id = 42, ogTitle = "Solstice Valley", backgroundUrl = "fixture://landscape")
     private val failures = AtomicInteger()
+    private val backgrounds = AtomicInteger()
     private lateinit var loader: ImageLoader
 
     @Before
@@ -143,6 +152,7 @@ class DetailsRenderTest {
                     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
                         val request = chain.request
                         val backdrop = Options(request.context, extras = request.extras).useBackground
+                        if (backdrop) backgrounds.incrementAndGet()
                         if (request.data == broken || (backdrop && (request.data as? Anime)?.backgroundUrl == null)) {
                             failures.incrementAndGet()
                             return ErrorResult(null, chain.request, IllegalArgumentException("Missing image"))
@@ -338,43 +348,47 @@ class DetailsRenderTest {
             MaterialTheme(colorScheme = colors) {
                 Box(Modifier.fillMaxSize()) {
                     DetailsArtwork(landscape)
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        DetailsHero(landscape, source.name, layout, 64.dp, {}, "Episode 13 · Jan 2") { _, _ -> }
-                        DetailsActions(true, FetchType.Episodes, next, true, 12, 0, false, {}, {}, {}, {}, {})
-                        DetailsProgress(8, 12, next)
-                        ExpandableAnimeDescription(
-                            false,
-                            "At the edge of the valley, two friends wait for the first sunrise of winter.",
-                            { listOf("Adventure", "Fantasy", "Drama") },
-                            "", {}, {}, {}, emptyList(), {}, {}, LibraryDisplayMode.List, concise = true,
-                        )
-                        ItemHeader(true, 12, 0, { events += "manage" }, enhanced = true, onSettings = { pages += it })
-                        for (index in 8..10) {
-                            AnimeEpisodeListItem(
-                                title = "Episode $index",
-                                date = null,
-                                watchProgress = if (index == 9) "12:08/24:00" else null,
-                                scanlator = null,
-                                summary = null,
-                                previewUrl = if (index == 10) null else "fixture://valley",
-                                seen = index == 8,
-                                bookmark = index == 9,
-                                fillermark = false,
-                                selected = false,
-                                isAnyEpisodeSelected = false,
-                                downloadIndicatorEnabled = true,
-                                downloadStateProvider = {
-                                    if (index == 8) Download.State.DOWNLOADED else Download.State.NOT_DOWNLOADED
-                                },
-                                downloadProgressProvider = { 0 },
-                                episodeSwipeStartAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
-                                episodeSwipeEndAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
-                                onLongClick = {}, onClick = {}, onDownloadClick = {}, onEpisodeSwipe = {},
-                                fileSize = null, enhanced = true,
+                    key(dark, layout) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            DetailsHero(landscape, source.name, layout, 64.dp, {}, "Episode 13 · Jan 2") { _, _ -> }
+                            DetailsActions(true, FetchType.Episodes, next, true, 12, 0, false, {}, {}, {}, {}, {})
+                            DetailsProgress(8, 12, next)
+                            ExpandableAnimeDescription(
+                                false,
+                                "At the edge of the valley, two friends wait for the first sunrise of winter.",
+                                { listOf("Adventure", "Fantasy", "Drama") },
+                                "", {}, {}, {}, emptyList(), {}, {}, LibraryDisplayMode.List, concise = true,
                             )
+                            ItemHeader(true, 12, 0, {
+                                events += "manage"
+                            }, enhanced = true, onSettings = { pages += it })
+                            for (index in 8..10) {
+                                AnimeEpisodeListItem(
+                                    title = "Episode $index",
+                                    date = null,
+                                    watchProgress = if (index == 9) "12:08/24:00" else null,
+                                    scanlator = null,
+                                    summary = null,
+                                    previewUrl = if (index == 10) null else "fixture://valley",
+                                    seen = index == 8,
+                                    bookmark = index == 9,
+                                    fillermark = false,
+                                    selected = false,
+                                    isAnyEpisodeSelected = false,
+                                    downloadIndicatorEnabled = true,
+                                    downloadStateProvider = {
+                                        if (index == 8) Download.State.DOWNLOADED else Download.State.NOT_DOWNLOADED
+                                    },
+                                    downloadProgressProvider = { 0 },
+                                    episodeSwipeStartAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
+                                    episodeSwipeEndAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
+                                    onLongClick = {}, onClick = {}, onDownloadClick = {}, onEpisodeSwipe = {},
+                                    fileSize = null, enhanced = true,
+                                )
+                            }
                         }
+                        Toolbar(events)
                     }
-                    Toolbar(events)
                 }
             }
         }
@@ -390,6 +404,12 @@ class DetailsRenderTest {
                     val image = cover.captureToImage().toPixelMap()
                     val sun = image[image.width / 2, image.height / 3]
                     sun.red > sun.blue + 0.2f
+                }
+                compose.waitUntil(5000) {
+                    val page = compose.onRoot().captureToImage().toPixelMap()
+                    val row = compose.onNodeWithText("Episode 8").captureToImage().toPixelMap()
+                    val sun = row[120, row.height / 2 - 30]
+                    page[2, 0] != page[2, page.height - 1] && sun.red > sun.blue + 0.2f
                 }
                 val frame = compose.onRoot().captureToImage()
                 val pixels = frame.toPixelMap()
@@ -417,6 +437,51 @@ class DetailsRenderTest {
         }
         assertEquals(List(4) { listOf(0, 1, 2) }.flatten(), pages)
         assertEquals(List(4) { "manage" }, events)
+    }
+
+    @Test
+    fun privateSessionKeepsAnimeArtworkAndBannerWhileHidingPersonalWallpaper() {
+        val personal = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        personal.eraseColor(android.graphics.Color.GREEN)
+        val revision = WallpaperRevision(
+            "private-fixture",
+            WallpaperImages(personal, personal, personal),
+            requireNotNull(PalettePreset.EMERALD.seeds),
+        )
+        var active by mutableStateOf(false)
+        var visible: String? = null
+        compose.setContent {
+            BaseTachiyomiTheme(
+                AppTheme.DEFAULT,
+                false,
+                DesignStyle.MODERN,
+                ModernThemePreset.CUSTOM,
+                true,
+                PaletteSelection(PalettePreset.CUSTOM, PaletteSource.MONOCHROME, "#FF0000"),
+                active,
+                revision,
+            ) {
+                visible = LocalPersonalWallpaper.current?.id
+                Column {
+                    AppStateBanners(downloadedOnlyMode = false, incognitoMode = active, indexing = false)
+                    Box(Modifier.fillMaxSize().testTag("artwork")) {
+                        DetailsArtwork(anime)
+                        DetailsHero(anime, source.name, ThemeKeys.COMPACT, 0.dp, {}) { _, _ -> }
+                    }
+                }
+            }
+        }
+        fun pixel() = compose.onNodeWithTag("artwork").captureToImage().toPixelMap()[2, 2]
+        compose.waitUntil(5000) {
+            val p = pixel()
+            p.blue > p.green + 0.1f
+        }
+        val original = pixel()
+        assertEquals(revision.id, visible)
+        compose.runOnIdle { active = true }
+        compose.onNodeWithText("Private Session active").assertIsDisplayed()
+        assertNull(visible)
+        assertEquals(original, pixel())
     }
 
     @Test
@@ -665,24 +730,27 @@ class DetailsRenderTest {
             val episodes = listOf(EpisodeList.MissingCount("first", 2)) + rows
             filler = stringResource(AYMR.strings.filler)
             bookmark = stringResource(MR.strings.action_filter_bookmarked)
-            LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize().testTag("episodes"), state = grid) {
-                item(key = "hero") { DetailsHero(anime, source.name, layout, 0.dp, {}) { _, _ -> } }
-                sharedEpisodeItems(
-                    enhanced = true,
-                    anime = anime,
-                    source = source,
-                    showFileSize = false,
-                    episodes = episodes,
-                    isAnyEpisodeSelected = selected,
-                    showSummaries = true,
-                    showPreviews = previews,
-                    episodeSwipeStartAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
-                    episodeSwipeEndAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
-                    onEpisodeClicked = { ep, _ -> opened = ep.id },
-                    onDownloadEpisode = null,
-                    onEpisodeSelected = { item, _, _ -> toggled = item.id },
-                    onEpisodeSwipe = { _, _ -> },
-                )
+            Box(Modifier.fillMaxSize()) {
+                DetailsArtwork(anime)
+                LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize().testTag("episodes"), state = grid) {
+                    item(key = "hero") { DetailsHero(anime, source.name, layout, 0.dp, {}) { _, _ -> } }
+                    sharedEpisodeItems(
+                        enhanced = true,
+                        anime = anime,
+                        source = source,
+                        showFileSize = false,
+                        episodes = episodes,
+                        isAnyEpisodeSelected = selected,
+                        showSummaries = true,
+                        showPreviews = previews,
+                        episodeSwipeStartAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
+                        episodeSwipeEndAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
+                        onEpisodeClicked = { ep, _ -> opened = ep.id },
+                        onDownloadEpisode = null,
+                        onEpisodeSelected = { item, _, _ -> toggled = item.id },
+                        onEpisodeSwipe = { _, _ -> },
+                    )
+                }
             }
         }
         for (choice in listOf(ThemeKeys.COMPACT, ThemeKeys.EXPRESSIVE)) {
@@ -717,5 +785,6 @@ class DetailsRenderTest {
         compose.runOnIdle { returned = true }
         compose.onNodeWithText("Item 700").assertIsDisplayed()
         compose.onNodeWithText("Watched").assertIsDisplayed()
+        assertEquals(1, backgrounds.get())
     }
 }

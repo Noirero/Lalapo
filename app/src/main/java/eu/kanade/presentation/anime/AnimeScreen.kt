@@ -526,6 +526,11 @@ private fun AnimeScreenSmallImpl(
         if (details != null) DetailsArtwork(state.anime)
         Scaffold(
             containerColor = if (details == null) MaterialTheme.colorScheme.background else Color.Transparent,
+            contentColor = if (details == null) {
+                MaterialTheme.colorScheme.onBackground
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             topBar = {
                 val selectedEpisodeCount: Int = remember(episodes) {
                     episodes.count { it.selected }
@@ -990,6 +995,11 @@ private fun AnimeScreenLargeImpl(
         if (details != null) DetailsArtwork(state.anime)
         Scaffold(
             containerColor = if (details == null) MaterialTheme.colorScheme.background else Color.Transparent,
+            contentColor = if (details == null) {
+                MaterialTheme.colorScheme.onBackground
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             topBar = {
                 val selectedEpisodeCount = remember(episodes) {
                     episodes.count { it.selected }

@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +70,7 @@ fun ItemHeader(
                     Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
                 )
                 TextButton(
                     enabled = enabled,
@@ -99,10 +101,9 @@ fun ItemHeader(
                                     contentColor = MaterialTheme.colorScheme.onSurface,
                                 ),
                             ) {
-                                if (LocalDensity.current.fontScale <= 1.3f) {
-                                    val active = if (index == 0 &&
-                                        filterActive
-                                    ) {
+                                val filtering = index == 0 && filterActive
+                                if (LocalDensity.current.fontScale <= 1.3f || filtering) {
+                                    val active = if (filtering) {
                                         stringResource(AMMR.strings.details_filter_active)
                                     } else {
                                         null

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -244,6 +245,7 @@ internal fun DetailsActions(
             contentPadding = padding,
         ) {
             Icon(if (favorite) Icons.Outlined.Done else Icons.Outlined.Add, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 stringResource(if (favorite) MR.strings.in_library else MR.strings.add_to_library),
                 textAlign = TextAlign.Center,
@@ -268,6 +270,7 @@ internal fun DetailsActions(
                 contentPadding = padding,
             ) {
                 Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(stringResource(label), textAlign = TextAlign.Center)
             }
         }
@@ -333,6 +336,7 @@ internal fun DetailsProgress(watched: Int, total: Int, next: Episode?) {
                     pluralStringResource(AYMR.plurals.anime_num_episodes, total, total),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                 )
                 Box(Modifier.width(1.dp).height(22.dp).background(colors.outlineVariant))
                 Icon(Icons.Outlined.Visibility, null, Modifier.size(20.dp))

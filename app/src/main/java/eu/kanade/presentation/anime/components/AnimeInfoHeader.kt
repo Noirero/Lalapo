@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
@@ -401,9 +402,14 @@ fun ExpandableAnimeDescription(
             .clickableNoIndication { onExpanded(!expanded) }
 
         if (concise) {
+            val expandable = !description.isNullOrBlank() || notes.isNotBlank() || relations.isNotEmpty()
             DetailsSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(AMMR.strings.details_description), style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        stringResource(AMMR.strings.details_description),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
                     if (expanded) {
                         val context = LocalContext.current
                         val images =
@@ -429,7 +435,7 @@ fun ExpandableAnimeDescription(
                         Text(
                             text = desc,
                             modifier = Modifier.fillMaxWidth().then(
-                                if (!description.isNullOrBlank() || notes.isNotBlank() || relations.isNotEmpty()) {
+                                if (expandable) {
                                     Modifier.clickableNoIndication { onExpanded(true) }
                                 } else {
                                     Modifier
@@ -441,7 +447,7 @@ fun ExpandableAnimeDescription(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (!description.isNullOrBlank() || notes.isNotBlank() || relations.isNotEmpty()) {
+                    if (expandable) {
                         TextButton(
                             onClick = { onExpanded(!expanded) },
                             modifier = Modifier.sizeIn(minHeight = 48.dp),
@@ -535,6 +541,7 @@ fun ExpandableAnimeDescription(
                             Text(
                                 stringResource(AMMR.strings.details_genre),
                                 style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
                             )
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 tags.forEach { tag ->
