@@ -153,7 +153,7 @@ fun AnimeEpisodeListItem(
                                 if (selected) {
                                     MaterialTheme.colorScheme.secondaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
                                 },
                             )
                             .semantics { this.selected = selected }

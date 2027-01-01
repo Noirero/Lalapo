@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -141,6 +142,11 @@ class AnimeScreen(
             }
         }
 
+        var settingsPage by rememberSaveable(animeId) { mutableIntStateOf(0) }
+        val openSettings: (Int) -> Unit = { page ->
+            settingsPage = page
+            viewModel.showSettingsDialog()
+        }
         val details = if (enhanced) {
             val offline by context.appGraph.basePreferences.downloadedOnly.collectAsState()
             // Selection and download percentages change frequently. Neither changes the playback order.
@@ -158,7 +164,9 @@ class AnimeScreen(
                 null
             }
             // The empty item can disappear before all active flags have been cleared.
-            DetailsOptions(layout, offline, next) { scope.async { viewModel.resetDetailsFilters() }.await() }
+            DetailsOptions(layout, offline, next, openSettings) {
+                scope.async { viewModel.resetDetailsFilters() }.await()
+            }
         } else {
             null
         }
@@ -229,7 +237,7 @@ class AnimeScreen(
                 }
             },
             onTagSearch = { scope.launch { performGenreSearch(navigator, it, viewModel.source!!) } },
-            onFilterButtonClicked = viewModel::showSettingsDialog,
+            onFilterButtonClicked = { openSettings(0) },
             onRefresh = viewModel::fetchAllFromSource,
             onContinueWatching = {
                 // AY -->
@@ -360,6 +368,7 @@ class AnimeScreen(
                 )
             }
             AnimeViewModel.Dialog.EpisodeSettingsSheet -> EpisodeSettingsDialog(
+                initialPage = settingsPage,
                 enhanced = enhanced,
                 onDismissRequest = onDismissRequest,
                 anime = successState.anime,
@@ -382,6 +391,7 @@ class AnimeScreen(
             )
             // AY -->
             AnimeViewModel.Dialog.SeasonSettingsSheet -> SeasonSettingsDialog(
+                initialPage = settingsPage,
                 onDismissRequest = onDismissRequest,
                 anime = successState.anime,
                 onDownloadFilterChanged = viewModel::setSeasonDownloadedFilter,

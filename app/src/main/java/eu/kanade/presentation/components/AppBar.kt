@@ -80,6 +80,7 @@ private fun ModernChromeIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    grouped: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val useModernChrome = useBuiltInModernChrome()
@@ -87,7 +88,9 @@ private fun ModernChromeIconButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.then(
-            if (useModernChrome) {
+            if (grouped) {
+                Modifier.size(48.dp)
+            } else if (useModernChrome) {
                 Modifier
                     .size(44.dp)
                     .modernSurfaceTreatment(shape = RoundedCornerShape(22.dp))
@@ -245,6 +248,7 @@ fun AppBarTitle(
 fun AppBarActions(
     actions: List<AppBar.AppBarAction>,
     overflowIconTint: Color? = null,
+    grouped: Boolean = false,
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
@@ -262,6 +266,7 @@ fun AppBarActions(
             ModernChromeIconButton(
                 onClick = it.onClick,
                 enabled = it.enabled,
+                grouped = grouped,
             ) {
                 Icon(
                     imageVector = it.icon,
@@ -286,6 +291,7 @@ fun AppBarActions(
         ) {
             ModernChromeIconButton(
                 onClick = { showMenu = !showMenu },
+                grouped = grouped,
             ) {
                 Icon(
                     Icons.Outlined.MoreVert,

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MoreVert
@@ -52,6 +53,7 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -89,6 +91,7 @@ import coil3.request.crossfade
 import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
+import eu.kanade.presentation.anime.DetailsSurface
 import eu.kanade.presentation.anime.DownloadAction
 import eu.kanade.presentation.components.DownloadDropdownMenu
 import eu.kanade.presentation.components.DropdownMenu
@@ -384,6 +387,7 @@ fun ExpandableAnimeDescription(
     // <-- AY
     modifier: Modifier = Modifier,
     concise: Boolean = false,
+    loadDescriptionImages: Boolean? = null,
 ) {
     Column(modifier = modifier) {
         val (expanded, onExpanded) = rememberSaveable {
@@ -396,20 +400,59 @@ fun ExpandableAnimeDescription(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .clickableNoIndication { onExpanded(!expanded) }
 
-        if (concise && !expanded) {
-            Row(
-                Modifier.fillMaxWidth().clickableNoIndication { onExpanded(true) }
-                    .sizeIn(minHeight = 48.dp).padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = desc,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(Icons.Outlined.ExpandMore, stringResource(MR.strings.manga_info_expand))
+        if (concise) {
+            DetailsSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(AMMR.strings.details_description), style = MaterialTheme.typography.titleLarge)
+                    if (expanded) {
+                        val context = LocalContext.current
+                        val images =
+                            loadDescriptionImages
+                                ?: remember { context.appGraph.uiPreferences.imagesInDescription.get() }
+                        SelectionContainer {
+                            MarkdownRender(
+                                content = desc,
+                                annotator = descriptionAnnotator(images, getMarkdownLinkStyle().toSpanStyle()),
+                                loadImages = images,
+                            )
+                        }
+                        AnimeNotesSection(notes, true, onEditNotes)
+                        if (relations.isNotEmpty()) {
+                            RelatedAnimeRows(
+                                relations = relations,
+                                onRelatedClick = onRelatedClick,
+                                onRelatedLongClick = onRelatedLongClick,
+                                displayMode = relatedDisplayMode,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = desc,
+                            modifier = Modifier.fillMaxWidth().then(
+                                if (!description.isNullOrBlank() || notes.isNotBlank() || relations.isNotEmpty()) {
+                                    Modifier.clickableNoIndication { onExpanded(true) }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                                .sizeIn(minHeight = 48.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!description.isNullOrBlank() || notes.isNotBlank() || relations.isNotEmpty()) {
+                        TextButton(
+                            onClick = { onExpanded(!expanded) },
+                            modifier = Modifier.sizeIn(minHeight = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                        ) {
+                            val label = if (expanded) AMMR.strings.details_read_less else AMMR.strings.details_read_more
+                            Text(stringResource(label))
+                            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+                        }
+                    }
+                }
             }
         } else if (LocalModernVisualPalette.current.isModern) {
             ModernSurface(
@@ -486,14 +529,31 @@ fun ExpandableAnimeDescription(
                         },
                     )
                 }
-                if (expanded) {
+                if (concise) {
+                    DetailsSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(
+                                stringResource(AMMR.strings.details_genre),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                tags.forEach { tag ->
+                                    TagsChip(text = tag, filled = true) {
+                                        tagSelected = tag
+                                        showMenu = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (expanded) {
                     FlowRow(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
                     ) {
                         tags.forEach {
                             TagsChip(
-                                filled = concise,
+                                filled = false,
                                 modifier = DefaultTagChipModifier,
                                 text = it,
                                 onClick = {
@@ -510,7 +570,7 @@ fun ExpandableAnimeDescription(
                     ) {
                         items(items = tags) {
                             TagsChip(
-                                filled = concise,
+                                filled = false,
                                 modifier = DefaultTagChipModifier,
                                 text = it,
                                 onClick = {

@@ -12,6 +12,14 @@
     <string name="details_unavailable">Belum tersedia</string>
     <string name="details_next">Berikutnya: %1$s</string>
     <string name="details_progress">Progres menonton</string>
+    <string name="details_description">Deskripsi</string>
+    <string name="details_read_more">Baca selengkapnya</string>
+    <string name="details_read_less">Tampilkan lebih sedikit</string>
+    <string name="details_genre">Genre</string>
+    <string name="details_source_label">Sumber</string>
+    <string name="details_manage">Kelola</string>
+    <string name="details_airing">Episode %1$d · %2$s</string>
+    <string name="details_watched_count">%1$d ditonton</string>
     <string name="details_episode_count">%1$d / %2$d episode</string>
     <string name="details_no_episodes">Belum ada episode</string>
     <string name="details_no_seasons">Belum ada musim</string>

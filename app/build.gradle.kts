@@ -226,6 +226,9 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            it.addTestOutputListener { _, event ->
+                if (event.message.startsWith("DETAILS_FRAME:")) logger.lifecycle(event.message.trim())
+            }
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             it.systemProperty("maven.repo.local", gradle.gradleUserHomeDir.resolve("caches/robolectric-maven").path)
             it.systemProperty(
