@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FileDownloadOff
 import androidx.compose.material.icons.outlined.NewLabel
+import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material.icons.outlined.RemoveDone
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
@@ -182,14 +184,22 @@ fun AnimeEpisodeListItem(
                 val colors = MaterialTheme.colorScheme
                 val ink = if (selected) colors.onSecondaryContainer else colors.onSurface
                 if (selected) Icon(Icons.Outlined.Done, null, Modifier.padding(end = 4.dp), tint = ink)
-                if (!previewUrl.isNullOrBlank() && !selected) {
-                    AsyncImage(
-                        model = previewUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.padding(end = 8.dp).size(88.dp, 54.dp)
-                            .clip(MaterialTheme.shapes.small).background(colors.surfaceVariant),
-                    )
+                if (!selected) {
+                    Box(
+                        Modifier.padding(end = 8.dp).size(88.dp, 54.dp)
+                            .clip(MaterialTheme.shapes.small).background(colors.secondaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.OndemandVideo, null, tint = colors.onSecondaryContainer)
+                        if (!previewUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = previewUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
+                    }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(title, color = ink, style = MaterialTheme.typography.titleSmall)

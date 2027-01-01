@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
@@ -35,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,8 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -54,10 +57,9 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import eu.kanade.domain.ui.ThemeKeys
-import eu.kanade.presentation.anime.components.AnimeMoreActionButton
 import eu.kanade.presentation.anime.components.watchingProgress
 import eu.kanade.presentation.components.DownloadDropdownMenu
-import eu.kanade.presentation.theme.detailsInfoFill
+import eu.kanade.presentation.theme.artworkWash
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.data.coil.useBackground
@@ -99,15 +101,29 @@ internal fun DetailsHero(
     val centered = layout == ThemeKeys.EXPRESSIVE
     val placeholder = ColorPainter(colors.surfaceVariant)
     val backdrop = remember(context, anime) { ImageRequest.Builder(context).data(anime).useBackground(true).build() }
+    var useCover by remember(backdrop) { mutableStateOf(false) }
+    val wash = remember(colors) { colors.artworkWash() }
     Box(Modifier.fillMaxWidth().background(colors.surface)) {
-        AsyncImage(
-            model = backdrop,
-            contentDescription = null,
-            modifier = Modifier.matchParentSize(),
-            contentScale = ContentScale.Crop,
-            error = placeholder,
+        // Try custom and source backgrounds first. A cover can exist even when neither does.
+        key(useCover) {
+            AsyncImage(
+                model = if (useCover) anime else backdrop,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+                onError = { useCover = true },
+                error = placeholder,
+            )
+        }
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to wash,
+                    0.75f to wash,
+                    1f to colors.surface.copy(alpha = 1f),
+                ),
+            ),
         )
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, colors.surface))))
         val cover: @Composable () -> Unit = {
             AsyncImage(
                 model = anime,
@@ -120,68 +136,77 @@ internal fun DetailsHero(
             )
         }
         val info: @Composable () -> Unit = {
-            Surface(
-                color = colors.detailsInfoFill(),
-                contentColor = colors.onSurface,
-                shape = MaterialTheme.shapes.large,
+            Column(
+                horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
             ) {
-                Column(
-                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-                ) {
-                    @Composable
-                    fun label(text: String, style: TextStyle, global: Boolean) {
-                        Box(
-                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).combinedClickable(
-                                onClick = { search(text, global) },
-                                onLongClick = { context.copyToClipboard(text, text) },
-                            ),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            Text(text, style = style, textAlign = if (centered) TextAlign.Center else TextAlign.Start)
-                        }
-                    }
-                    label(
-                        anime.title.ifBlank {
-                            stringResource(MR.strings.unknown_title)
-                        },
-                        MaterialTheme.typography.titleLarge,
-                        true,
-                    )
-                    if (anime.ogTitle.isNotBlank() && anime.ogTitle != anime.title) {
-                        label(anime.ogTitle, MaterialTheme.typography.bodyMedium, true)
-                    }
-                    for (name in listOfNotNull(anime.author, anime.artist).filter { it.isNotBlank() }.distinct()) {
-                        label(name, MaterialTheme.typography.bodyMedium, true)
-                    }
-                    val status = when (anime.status.toInt()) {
-                        SAnime.ONGOING -> MR.strings.ongoing
-                        SAnime.COMPLETED -> MR.strings.completed
-                        SAnime.LICENSED -> MR.strings.licensed
-                        SAnime.PUBLISHING_FINISHED -> MR.strings.publishing_finished
-                        SAnime.CANCELLED -> MR.strings.cancelled
-                        SAnime.ON_HIATUS -> MR.strings.on_hiatus
-                        SAnime.UPCOMING -> AYMR.strings.upcoming
-                        else -> null
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                @Composable
+                fun label(text: String, style: TextStyle, global: Boolean) {
+                    Box(
+                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).combinedClickable(
+                            onClick = { search(text, global) },
+                            onLongClick = { context.copyToClipboard(text, text) },
+                        ),
+                        contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
                     ) {
-                        if (sourceName.isNotBlank()) {
-                            TextButton(onClick = {
-                                search(sourceName, false)
-                            }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(stringResource(AMMR.strings.details_source_name, sourceName))
-                            }
+                        Text(
+                            text,
+                            color = colors.onSurface,
+                            style = style,
+                            textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+                        )
+                    }
+                }
+                label(
+                    anime.title.ifBlank {
+                        stringResource(MR.strings.unknown_title)
+                    },
+                    MaterialTheme.typography.titleLarge,
+                    true,
+                )
+                if (anime.ogTitle.isNotBlank() && anime.ogTitle != anime.title) {
+                    label(anime.ogTitle, MaterialTheme.typography.bodyMedium, true)
+                }
+                for (name in listOfNotNull(anime.author, anime.artist).filter { it.isNotBlank() }.distinct()) {
+                    label(name, MaterialTheme.typography.bodyMedium, true)
+                }
+                val status = when (anime.status.toInt()) {
+                    SAnime.ONGOING -> MR.strings.ongoing
+                    SAnime.COMPLETED -> MR.strings.completed
+                    SAnime.LICENSED -> MR.strings.licensed
+                    SAnime.PUBLISHING_FINISHED -> MR.strings.publishing_finished
+                    SAnime.CANCELLED -> MR.strings.cancelled
+                    SAnime.ON_HIATUS -> MR.strings.on_hiatus
+                    SAnime.UPCOMING -> AYMR.strings.upcoming
+                    else -> null
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(
+                        6.dp,
+                        if (centered) Alignment.CenterHorizontally else Alignment.Start,
+                    ),
+                ) {
+                    if (sourceName.isNotBlank()) {
+                        Box(
+                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .clickable { search(sourceName, false) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                stringResource(AMMR.strings.details_source_name, sourceName),
+                                Modifier.background(colors.secondaryContainer, CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                color = colors.onSecondaryContainer,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
                         }
-                        if (status != null) {
+                    }
+                    if (status != null) {
+                        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 stringResource(status),
-                                Modifier.background(
-                                    colors.secondaryContainer,
-                                    MaterialTheme.shapes.small,
-                                ).padding(6.dp),
-                                color = colors.onSecondaryContainer,
+                                Modifier.background(colors.primaryContainer, CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                color = colors.onPrimaryContainer,
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
@@ -218,10 +243,6 @@ internal fun DetailsActions(
     onTracker: (() -> Unit)?,
     onDownload: ((DownloadAction) -> Unit)?,
     onShare: (() -> Unit)?,
-    onWeb: (() -> Unit)?,
-    onCopy: (() -> Unit)?,
-    onInterval: (() -> Unit)?,
-    onCategory: (() -> Unit)?,
 ) {
     val button = Modifier.heightIn(min = 48.dp)
     val padding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
@@ -255,38 +276,31 @@ internal fun DetailsActions(
             }
         }
     }
-    FlowRow(
+    Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onTracker != null) {
-            TextButton(onClick = onTracker, modifier = button, contentPadding = padding) {
-                Icon(
-                    if (syncing ||
-                        trackingCount == 0
-                    ) {
-                        Icons.Outlined.Sync
-                    } else {
-                        Icons.Outlined.Done
-                    },
-                    null,
-                    Modifier.size(18.dp),
-                )
-                Text(
-                    if (trackingCount == 0) {
-                        stringResource(MR.strings.manga_tracking_tab)
-                    } else {
-                        pluralStringResource(MR.plurals.num_trackers, trackingCount, trackingCount)
-                    },
-                )
-            }
+            SecondaryAction(
+                if (syncing || trackingCount == 0) Icons.Outlined.Sync else Icons.Outlined.Done,
+                if (trackingCount == 0) {
+                    stringResource(MR.strings.manga_tracking_tab)
+                } else {
+                    pluralStringResource(MR.plurals.num_trackers, trackingCount, trackingCount)
+                },
+                Modifier.weight(1f),
+                onTracker,
+            )
         }
         if (onDownload != null) {
             var open by remember { mutableStateOf(false) }
-            Box {
-                TextButton(onClick = { open = true }, modifier = button, contentPadding = padding) {
-                    Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
-                    Text(stringResource(MR.strings.action_download))
+            Box(Modifier.weight(1f)) {
+                SecondaryAction(
+                    Icons.Outlined.Download,
+                    stringResource(MR.strings.action_download),
+                    Modifier.fillMaxWidth(),
+                ) {
+                    open = true
                 }
                 DownloadDropdownMenu(expanded = open, onDismissRequest = {
                     open = false
@@ -294,14 +308,20 @@ internal fun DetailsActions(
             }
         }
         if (onShare != null) {
-            TextButton(onClick = onShare, modifier = button, contentPadding = padding) {
-                Icon(Icons.Outlined.Share, null, Modifier.size(18.dp))
-                Text(stringResource(MR.strings.action_share))
-            }
+            SecondaryAction(Icons.Outlined.Share, stringResource(MR.strings.action_share), Modifier.weight(1f), onShare)
         }
-        if (onWeb != null || onCopy != null || onInterval != null || onCategory != null) {
-            AnimeMoreActionButton(onWeb, onCopy, onInterval, onCategory)
-        }
+    }
+}
+
+@Composable
+private fun SecondaryAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        contentPadding = PaddingValues(4.dp),
+    ) {
+        Icon(icon, null, Modifier.size(18.dp))
+        Text(label, Modifier.padding(start = 4.dp), textAlign = TextAlign.Center)
     }
 }
 
@@ -315,13 +335,27 @@ internal fun DetailsProgress(watched: Int, total: Int, next: Episode?) {
         contentColor = colors.onSurface,
     ) {
         Column(Modifier.padding(12.dp), Arrangement.spacedBy(6.dp)) {
-            Text(
-                stringResource(AMMR.strings.am_anime_detail_progress_format, watched, total),
-                style = MaterialTheme.typography.labelLarge,
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(AMMR.strings.details_progress),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Text(
+                    stringResource(AMMR.strings.details_episode_count, watched, total),
+                    Modifier.weight(1f),
+                    textAlign = TextAlign.End,
+                    color = colors.primary,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
             LinearProgressIndicator(
                 progress = { watchingProgress(watched, total) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(7.dp),
+                color = colors.primary,
+                trackColor = colors.primary.copy(alpha = 0.24f),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
             )
             if (next != null && next.name.isNotBlank()) {
                 Text(

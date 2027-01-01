@@ -86,6 +86,7 @@ import eu.kanade.presentation.theme.LocalPersonalWallpaper
 import eu.kanade.presentation.theme.ModernArtworkIdentity
 import eu.kanade.presentation.theme.ModernSharpWallpaper
 import eu.kanade.presentation.theme.PaletteSelection
+import eu.kanade.presentation.theme.PersonalWallpaper
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.presentation.theme.WallpaperStore
 import eu.kanade.presentation.theme.asVisualPalette
@@ -94,6 +95,7 @@ import eu.kanade.presentation.theme.modernWallpaperResource
 import eu.kanade.presentation.theme.palette.Intensity
 import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
+import eu.kanade.presentation.theme.palette.contrastOn
 import eu.kanade.presentation.theme.prepareWallpaper
 import eu.kanade.presentation.theme.rememberWallpaperRevision
 import eu.kanade.presentation.theme.visibleWallpaper
@@ -421,6 +423,56 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
         }
         compose.onNode(hasText("Fixture 0") and hasClickAction()).assertIsSelected()
         assertModernPilotGolden("grid_${columns}_$suffix", compose.onRoot())
+    }
+
+    @Test
+    fun comfortableTitleLeavesTheWashedWallpaperVisible() {
+        val resolved = PaletteSelection(PalettePreset.CUSTOM, PaletteSource.MATCH_THEME, "#FF0000")
+            .resolve(dark, false, null)
+        val palette = requireNotNull(resolved.effects).asVisualPalette(resolved.scheme)
+        val scheme = requireNotNull(palette.componentScheme)
+        var image by mutableStateOf(Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888))
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalModernVisualPalette provides palette,
+                LocalModernArtworkIdentity provides ModernArtworkIdentity.CUSTOM_WAVES,
+            ) {
+                MaterialTheme(colorScheme = scheme) {
+                    Box(Modifier.fillMaxSize()) {
+                        PersonalWallpaper(image, sharp = true)
+                        Box(Modifier.padding(16.dp).width(148.dp)) {
+                            AnimeComfortableGridItem(
+                                coverData = cover(0),
+                                title = "Sun",
+                                onClick = {},
+                                onLongClick = {},
+                                isSelected = false,
+                                useModernLibraryTreatment = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        for (pattern in listOf(listOf(Color.White), listOf(Color.Black), listOf(Color.White, Color.Black, Color.Red))) {
+            val bitmap = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint()
+            repeat(240) { y ->
+                paint.color = pattern[y % pattern.size].toArgb()
+                canvas.drawRect(0f, y.toFloat(), 120f, y + 1f, paint)
+            }
+            compose.runOnIdle { image = bitmap }
+            val title = compose.onNodeWithText("Sun", useUnmergedTree = true).assertIsDisplayed()
+            val bounds = title.fetchSemanticsNode().boundsInRoot
+            val page = compose.onRoot().captureToImage().toPixelMap()
+            val x = bounds.center.x.toInt()
+            val y = bounds.top.toInt() + 1
+            assertEquals(page[2, y], page[x, y])
+            for (row in y until bounds.bottom.toInt()) {
+                assertTrue(scheme.onBackground.contrastOn(page[2, row]) >= 4.5f)
+            }
+        }
     }
 
     @Test

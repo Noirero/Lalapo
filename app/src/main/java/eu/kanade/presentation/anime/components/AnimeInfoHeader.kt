@@ -49,6 +49,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -491,6 +493,7 @@ fun ExpandableAnimeDescription(
                     ) {
                         tags.forEach {
                             TagsChip(
+                                filled = concise,
                                 modifier = DefaultTagChipModifier,
                                 text = it,
                                 onClick = {
@@ -507,6 +510,7 @@ fun ExpandableAnimeDescription(
                     ) {
                         items(items = tags) {
                             TagsChip(
+                                filled = concise,
                                 modifier = DefaultTagChipModifier,
                                 text = it,
                                 onClick = {
@@ -959,9 +963,24 @@ private val DefaultTagChipModifier = Modifier.padding(vertical = 4.dp)
 @Composable
 private fun TagsChip(
     text: String,
+    filled: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    if (filled) {
+        SuggestionChip(
+            modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            onClick = onClick,
+            label = { Text(text, style = MaterialTheme.typography.bodySmall) },
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = SuggestionChipDefaults.suggestionChipColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+            border = null,
+        )
+        return
+    }
     ModernMetadataChip(
         modifier = modifier,
         onClick = onClick,

@@ -9,6 +9,8 @@
     <string name="details_play">Play</string>
     <string name="details_unavailable">Not available yet</string>
     <string name="details_next">Up next: %1$s</string>
+    <string name="details_progress">Watch progress</string>
+    <string name="details_episode_count">%1$d / %2$d episodes</string>
     <string name="details_no_episodes">No episodes yet</string>
     <string name="details_no_seasons">No seasons yet</string>
     <string name="details_filtered">No results for these filters</string>

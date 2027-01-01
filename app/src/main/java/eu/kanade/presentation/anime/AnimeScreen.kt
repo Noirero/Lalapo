@@ -235,10 +235,6 @@ internal fun AnimeScreen(
                     onTracker = onTrackingClicked,
                     onDownload = onDownloadActionClicked,
                     onShare = onShareClicked,
-                    onWeb = onWebViewClicked,
-                    onCopy = onWebViewLongClicked,
-                    onInterval = onEditFetchIntervalClicked,
-                    onCategory = onEditCategoryClicked,
                 )
             }
             if (episodes || total > 0) DetailsProgress(watched, total, next)
@@ -539,6 +535,9 @@ private fun AnimeScreenSmallImpl(
                     enhanced = details != null,
                     navigateUp = navigateUp,
                     onClickFilter = onFilterClicked,
+                    onWeb = onWebViewClicked,
+                    onCopy = onWebViewLongClicked,
+                    onInterval = onEditIntervalClicked,
                     onClickShare = onShareClicked,
                     onClickDownload = onDownloadActionClicked,
                     onClickEditCategory = onEditCategoryClicked,
@@ -557,7 +556,9 @@ private fun AnimeScreenSmallImpl(
                     onSelectAll = { onAllEpisodeSelected(true) },
                     onInvertSelection = { onInvertSelection() },
                     titleAlphaProvider = { titleAlpha },
-                    backgroundAlphaProvider = { if (details == null) backgroundAlpha else 1f },
+                    backgroundAlphaProvider = {
+                        if (details == null) backgroundAlpha else backgroundAlpha.coerceAtLeast(0.5f)
+                    },
                     // AY -->
                     modifier = Modifier.onSizeChanged { toolbarHeight = it.height },
                     // <-- AY
@@ -983,6 +984,9 @@ private fun AnimeScreenLargeImpl(
                     enhanced = details != null,
                     navigateUp = navigateUp,
                     onClickFilter = onFilterButtonClicked,
+                    onWeb = onWebViewClicked,
+                    onCopy = onWebViewLongClicked,
+                    onInterval = onEditIntervalClicked,
                     onClickShare = onShareClicked,
                     onClickDownload = onDownloadActionClicked,
                     onClickEditCategory = onEditCategoryClicked,
