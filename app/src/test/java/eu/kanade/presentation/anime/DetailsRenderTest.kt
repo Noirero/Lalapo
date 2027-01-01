@@ -23,7 +23,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -64,6 +63,7 @@ import eu.kanade.presentation.anime.components.AnimeToolbar
 import eu.kanade.presentation.anime.components.ExpandableAnimeDescription
 import eu.kanade.presentation.anime.components.ItemHeader
 import eu.kanade.presentation.components.AppStateBanners
+import eu.kanade.presentation.library.components.assertModernPilotGolden
 import eu.kanade.presentation.more.settings.widget.DetailsLayoutPicker
 import eu.kanade.presentation.theme.BaseTachiyomiTheme
 import eu.kanade.presentation.theme.LocalPersonalWallpaper
@@ -103,8 +103,6 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.TwoPanelBox
 import tachiyomi.presentation.core.i18n.stringResource
-import java.io.ByteArrayOutputStream
-import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
@@ -424,12 +422,9 @@ class DetailsRenderTest {
                 compose.onNodeWithText("Description").assertIsDisplayed()
                 compose.onNodeWithText("Genre").assertIsDisplayed()
                 compose.onNodeWithText("Episode 8").assertIsDisplayed()
-                val bytes = ByteArrayOutputStream()
-                frame.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, bytes)
-                val chunks = Base64.getEncoder().encodeToString(bytes.toByteArray()).chunked(1500)
-                chunks.forEachIndexed { index, chunk ->
-                    println("DETAILS_FRAME:$choice:$night:$index:${chunks.size}:$chunk")
-                }
+                val mode = if (night) "dark" else "light"
+                val name = if (choice == ThemeKeys.COMPACT) "compact" else "expressive"
+                assertModernPilotGolden("details_${name}_$mode", compose.onRoot())
                 for (label in listOf("Manage", "Filter", "Sort", "Display")) {
                     compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp).performClick()
                 }
