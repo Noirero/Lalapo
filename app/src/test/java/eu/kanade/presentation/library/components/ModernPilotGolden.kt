@@ -7,7 +7,11 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.util.Base64
+import java.util.zip.DeflaterOutputStream
 
 /** Native Robolectric component goldens, independent of emulator/APK screenshots. */
 internal fun assertModernPilotGolden(name: String, node: SemanticsNodeInteraction) {
@@ -31,6 +35,17 @@ internal fun assertModernPilotGolden(name: String, node: SemanticsNodeInteractio
         val report = File("build/reports/modern-pilot/$name.actual.png")
         report.parentFile.mkdirs()
         report.outputStream().use { actual.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // Temporary diagnostics for the four neutral Library header fixtures only.
+        if (name.startsWith("header_")) {
+            val bytes = ByteArrayOutputStream()
+            DataOutputStream(DeflaterOutputStream(bytes)).use { output ->
+                for (i in expectedPixels.indices) output.writeInt(expectedPixels[i] xor actualPixels[i])
+            }
+            val chunks = Base64.getEncoder().encodeToString(bytes.toByteArray()).chunked(1000)
+            chunks.forEachIndexed { index, chunk ->
+                println("HEADER_PIXELS:$name:$changed:$index:${chunks.size}:$chunk")
+            }
+        }
     }
     assertEquals("Changed pixels in $name; actual is in build/reports/modern-pilot", 0, changed)
 }
