@@ -18,6 +18,54 @@ import java.security.MessageDigest
 
 class ComponentColorsTest {
     @Test
+    fun `library header text and search stay legible through the wallpaper`() {
+        var minimum = Float.MAX_VALUE
+        var maximumAlpha = 0f
+        for ((dark, amoled) in listOf(false to false, true to false, true to true)) {
+            val dynamic = MonetCompatColorScheme.generateColorSchemeFromSeed(Color(0xFF228844), dark)
+            for (source in PaletteSource.entries) {
+                for (preset in PalettePreset.entries) {
+                    val selection = PaletteSelection(preset, source, "#FF0000")
+                    val result = selection.resolve(dark, amoled, dynamic)
+                    val palette = requireNotNull(result.effects).asVisualPalette(result.scheme)
+                    val scheme = requireNotNull(palette.componentScheme)
+                    val identity = ModernThemeDefinitions.find(preset.artworkPreset)?.artworkIdentity
+                    val chrome = resolveModernLibraryChrome(palette, identity)
+                    val search = chrome?.searchSurface()
+                    val washes = chrome?.let { listOf(it.headerWash(scheme.background)) } ?: scheme.wallpaperWash(true)
+                    val label = "$source $preset dark=$dark amoled=$amoled"
+                    fun verify(ink: Color, fill: Color) {
+                        val ratio = ink.contrastOn(fill)
+                        minimum = minOf(minimum, ratio)
+                        assertTrue(ratio >= 4.5f, "$label: $ink on $fill = $ratio")
+                    }
+                    for (wash in washes) {
+                        assertTrue(wash.alpha < 1f, "Opaque header: $label")
+                        maximumAlpha = maxOf(maximumAlpha, wash.alpha)
+                        for (pixel in listOf(Color.Black, Color.White, Color.Red, Color.Green, Color.Blue)) {
+                            val fill = wash.compositeOver(pixel)
+                            verify(chrome?.titleColor ?: scheme.onBackground, fill)
+                            verify(chrome?.headerSubtitleColor ?: scheme.onSurfaceVariant, fill)
+                            val stops = if (search == null) {
+                                listOf(0.70f, 0.86f).map { scheme.surfaceContainer.copy(alpha = it) }
+                            } else {
+                                listOf(search.surfaceStart, search.surfaceEnd)
+                            }
+                            for (stop in stops) {
+                                assertTrue(stop.alpha < 1f, "Opaque search: $label")
+                                val field = stop.compositeOver(fill)
+                                verify(search?.content ?: scheme.onSurface, field)
+                                verify(search?.contentMuted ?: scheme.onSurfaceVariant, field)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        println("Library header: minimum contrast=$minimum maximum wash alpha=$maximumAlpha")
+    }
+
+    @Test
     fun `details hero labels and pressed controls follow the selected palette across artwork extremes`() {
         var minimum = Float.MAX_VALUE
         for ((dark, amoled) in listOf(false to false, true to false, true to true)) {
