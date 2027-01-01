@@ -11,6 +11,8 @@
     <string name="details_play">Putar</string>
     <string name="details_unavailable">Belum tersedia</string>
     <string name="details_next">Berikutnya: %1$s</string>
+    <string name="details_progress">Progres menonton</string>
+    <string name="details_episode_count">%1$d / %2$d episode</string>
     <string name="details_no_episodes">Belum ada episode</string>
     <string name="details_no_seasons">Belum ada musim</string>
     <string name="details_filtered">Tidak ada hasil filter</string>

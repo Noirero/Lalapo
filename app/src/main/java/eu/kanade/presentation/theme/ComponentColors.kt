@@ -49,7 +49,16 @@ internal fun ColorScheme.componentColors(): ColorScheme {
 
 internal fun ColorScheme.pageBackdrop() = background.copy(alpha = 0.88f)
 
-internal fun ColorScheme.detailsInfoFill() = surface.copy(alpha = 0.96f)
+// Black and white bound every channel of the artwork, including busy images.
+internal fun ColorScheme.artworkWash(): Color {
+    val worst = if (onSurface.luminance() < 0.18f) Color.Black else Color.White
+    for (step in 1..20) {
+        val wash = surface.copy(alpha = step / 20f)
+        val fill = wash.compositeOver(worst)
+        if (onSurface.contrastOn(fill.pressed(onSurface)) >= 4.65f) return wash
+    }
+    return surface.copy(alpha = 1f)
+}
 
 internal fun Color.pressed(ink: Color) = ink.copy(alpha = 0.12f).compositeOver(this)
 

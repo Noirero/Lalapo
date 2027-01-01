@@ -43,9 +43,11 @@ class ComponentColorsTest {
                             Color.Blue,
                             Color.Gray,
                         )) {
-                            val hero = detailsInfoFill().compositeOver(pixel)
+                            val wash = artworkWash()
+                            assertTrue(wash.alpha < 1f, "Artwork hidden by $selected")
+                            val hero = wash.compositeOver(pixel)
                             checkPair(onSurface, hero)
-                            checkPair(primary, hero)
+                            checkPair(onSurface, surface)
                             val page = pageBackdrop().compositeOver(pixel)
                             checkPair(primary, page)
                             checkPair(onBackground, page)
@@ -53,6 +55,8 @@ class ComponentColorsTest {
                         checkPair(onSurface, surfaceContainerLow)
                         checkPair(onSurface, surfaceContainer)
                         checkPair(onSecondaryContainer, secondaryContainer)
+                        checkPair(onPrimaryContainer, primaryContainer)
+                        checkPair(primary, surfaceContainer)
                         checkPair(onPrimary, primary)
                     }
                 }

@@ -58,6 +58,9 @@ fun AnimeToolbar(
     backgroundAlphaProvider: () -> Float,
     modifier: Modifier = Modifier,
     enhanced: Boolean = false,
+    onWeb: (() -> Unit)? = null,
+    onCopy: (() -> Unit)? = null,
+    onInterval: (() -> Unit)? = null,
 ) {
     val isActionMode = actionModeCounter > 0
     AppBar(
@@ -133,6 +136,32 @@ fun AnimeToolbar(
                             onClick = onClickFilter,
                         ),
                     )
+                    if (enhanced) {
+                        onWeb?.let {
+                            add(
+                                AppBar.OverflowAction(
+                                    title = stringResource(MR.strings.action_open_in_web_view),
+                                    onClick = it,
+                                ),
+                            )
+                        }
+                        onCopy?.let {
+                            add(
+                                AppBar.OverflowAction(
+                                    title = stringResource(MR.strings.action_copy_link),
+                                    onClick = it,
+                                ),
+                            )
+                        }
+                        onInterval?.let {
+                            add(
+                                AppBar.OverflowAction(
+                                    title = stringResource(MR.strings.action_set_interval),
+                                    onClick = it,
+                                ),
+                            )
+                        }
+                    }
                     // AY -->
                     if (onClickSkipIntro != null) {
                         add(

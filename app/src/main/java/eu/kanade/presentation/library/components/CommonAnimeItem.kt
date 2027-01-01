@@ -29,11 +29,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -53,6 +56,7 @@ import eu.kanade.presentation.theme.LocalModernArtworkIdentity
 import eu.kanade.presentation.theme.LocalModernVisualPalette
 import eu.kanade.presentation.theme.LocalPersonalWallpaper
 import eu.kanade.presentation.theme.ModernLibraryGeometry
+import eu.kanade.presentation.theme.artworkWash
 import eu.kanade.presentation.theme.modernLibraryChromeCover
 import eu.kanade.presentation.theme.modernLibraryChromeSurface
 import eu.kanade.presentation.theme.resolveGlassPalette
@@ -201,44 +205,55 @@ private fun BoxScope.CoverTextOverlayContent(
     } else {
         null
     }
-    Box(
-        modifier = Modifier
-            .then(
-                if (useModernLibraryTreatment) {
-                    Modifier
-                } else {
-                    Modifier.clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
-                },
-            )
-            .background(
-                if (palette.componentScheme != null) {
-                    Brush.verticalGradient(listOf(Color.Transparent, palette.componentScheme.surfaceContainerHigh))
-                } else if (useModernLibraryTreatment) {
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.46f to Color(0x3A000000),
-                        1f to Color(0xD8000000),
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        1f to Color(0xAA000000),
-                    )
-                },
-            )
-            .then(
-                if (chrome != null) {
-                    Modifier.height(ModernLibraryGeometry.ScrimHeight)
-                } else {
-                    Modifier.fillMaxHeight(0.33f)
-                },
-            )
-            .fillMaxWidth()
-            .align(Alignment.BottomCenter),
-    )
+    val scheme = palette.componentScheme
+    val wash = remember(scheme) { scheme?.artworkWash() }
+    if (wash == null) {
+        Box(
+            modifier = Modifier
+                .then(
+                    if (useModernLibraryTreatment) {
+                        Modifier
+                    } else {
+                        Modifier.clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
+                    },
+                )
+                .background(
+                    if (useModernLibraryTreatment) {
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.46f to Color(0x3A000000),
+                            1f to Color(0xD8000000),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color(0xAA000000),
+                        )
+                    },
+                )
+                .then(
+                    if (chrome != null) {
+                        Modifier.height(ModernLibraryGeometry.ScrimHeight)
+                    } else {
+                        Modifier.fillMaxHeight(0.33f)
+                    },
+                )
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter),
+        )
+    }
     Row(
-        modifier = Modifier.align(Alignment.BottomStart)
-            .background(palette.componentScheme?.surfaceContainerHigh ?: Color.Transparent),
+        modifier = Modifier.align(Alignment.BottomStart).drawBehind {
+            if (wash != null) {
+                // Fade across the cover, reaching safe contrast before the first line at any font scale.
+                val fade = 32.dp.toPx()
+                drawRect(
+                    Brush.verticalGradient(listOf(wash.copy(alpha = 0f), wash), startY = -fade, endY = 0f),
+                    topLeft = Offset(0f, -fade),
+                    size = Size(size.width, size.height + fade),
+                )
+            }
+        },
         verticalAlignment = Alignment.Bottom,
     ) {
         GridItemTitle(
@@ -341,7 +356,13 @@ fun AnimeComfortableGridItem(
             GridItemTitle(
                 modifier = Modifier.padding(4.dp),
                 title = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    color = if (isSelected) {
+                        LocalContentColor.current
+                    } else {
+                        LocalModernVisualPalette.current.componentScheme?.onBackground ?: Color.Unspecified
+                    },
+                ),
                 minLines = 2,
                 maxLines = titleMaxLines,
                 fontSize = if (useModernLibraryTreatment) ModernLibraryGeometry.CoverTitleSize else 12.sp,
@@ -482,10 +503,7 @@ private fun GridItemTitle(
     fontSize: androidx.compose.ui.unit.TextUnit = 12.sp,
 ) {
     Text(
-        modifier = modifier.background(
-            LocalModernVisualPalette.current.componentScheme?.surfaceContainerHigh ?: Color.Transparent,
-        ),
-        color = LocalModernVisualPalette.current.componentScheme?.onSurface ?: Color.Unspecified,
+        modifier = modifier,
         text = title,
         fontSize = fontSize,
         lineHeight = 18.sp,

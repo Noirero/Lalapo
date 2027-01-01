@@ -29,6 +29,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
@@ -42,16 +43,21 @@ import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.ErrorResult
 import coil3.request.ImageResult
+import coil3.request.Options
 import coil3.request.SuccessResult
 import eu.kanade.domain.ui.ThemeKeys
 import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.anime.components.AnimeToolbar
 import eu.kanade.presentation.anime.components.ExpandableAnimeDescription
 import eu.kanade.presentation.more.settings.widget.DetailsLayoutPicker
 import eu.kanade.presentation.theme.PaletteSelection
 import eu.kanade.presentation.theme.componentColors
 import eu.kanade.presentation.theme.palette.PalettePreset
 import eu.kanade.presentation.theme.palette.PaletteSource
+import eu.kanade.presentation.theme.palette.contrastOn
 import eu.kanade.tachiyomi.animesource.model.FetchType
+import eu.kanade.tachiyomi.animesource.model.SAnime
+import eu.kanade.tachiyomi.data.coil.useBackground
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.ui.anime.AnimeSeasonItem
 import eu.kanade.tachiyomi.ui.anime.AnimeViewModel
@@ -88,7 +94,14 @@ import java.util.concurrent.atomic.AtomicInteger
 class DetailsRenderTest {
     @get:Rule
     val compose = createComposeRule()
-    private val anime = Anime.create().copy(id = 12, source = 21, ogTitle = "Solstice", ogAuthor = "Studio Sun")
+    private val anime = Anime.create().copy(
+        id = 12,
+        source = 21,
+        ogTitle = "Solstice",
+        ogAuthor = "Studio Sun",
+        ogStatus = SAnime.ONGOING.toLong(),
+        backgroundUrl = "fixture://artwork",
+    )
     private val source = StubSource(21, "en", "Fixture")
     private val broken = anime.copy(id = 33, ogTitle = "No art")
     private val failures = AtomicInteger()
@@ -98,15 +111,20 @@ class DetailsRenderTest {
     fun artwork() {
         val bitmap = Bitmap.createBitmap(80, 110, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.RED)
+        val background = Bitmap.createBitmap(160, 80, Bitmap.Config.ARGB_8888)
+        background.eraseColor(android.graphics.Color.BLUE)
         loader = ImageLoader.Builder(ApplicationProvider.getApplicationContext<Application>())
             .components {
                 add(object : Interceptor {
                     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
-                        if (chain.request.data == broken) {
+                        val request = chain.request
+                        val backdrop = Options(request.context, extras = request.extras).useBackground
+                        if (request.data == broken || (backdrop && (request.data as? Anime)?.backgroundUrl == null)) {
                             failures.incrementAndGet()
                             return ErrorResult(null, chain.request, IllegalArgumentException("Missing image"))
                         }
-                        return SuccessResult(bitmap.asImage(), chain.request, DataSource.MEMORY)
+                        val image = if (backdrop) background else bitmap
+                        return SuccessResult(image.asImage(), request, DataSource.MEMORY)
                     }
                 })
             }
@@ -143,6 +161,10 @@ class DetailsRenderTest {
     @Test
     fun bothLayoutsUseTheSameArtworkActionsProgressAndSynopsis() {
         var layout by mutableStateOf(ThemeKeys.COMPACT)
+        var dark by mutableStateOf(false)
+        var ink = Color.Unspecified
+        var chip = Color.Unspecified
+        var accent = Color.Unspecified
         val next = Episode.create().copy(id = 9, name = "Night", lastSecondSeen = 3000)
         val taps = mutableListOf<String>()
         var library = ""
@@ -151,14 +173,18 @@ class DetailsRenderTest {
         var tracker = ""
         compose.setContent {
             val scheme = PaletteSelection(PalettePreset.CUSTOM, PaletteSource.MONOCHROME, "#FF0000")
-                .resolve(layout == ThemeKeys.EXPRESSIVE, false, null).scheme.componentColors()
+                .resolve(dark, false, null).scheme.componentColors()
             MaterialTheme(colorScheme = scheme) {
+                ink = scheme.onSurface
+                chip = scheme.secondaryContainer
+                accent = scheme.primary
                 library = stringResource(MR.strings.add_to_library)
                 share = stringResource(MR.strings.action_share)
                 download = stringResource(MR.strings.action_download)
                 tracker = stringResource(MR.strings.manga_tracking_tab)
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    DetailsHero(anime, source.name, layout, 0.dp, { taps += "cover" }) { _, _ -> }
+                    val title = if (dark) anime.copy(backgroundUrl = null) else anime
+                    DetailsHero(title, source.name, layout, 0.dp, { taps += "cover" }) { _, _ -> }
                     DetailsActions(
                         favorite = false,
                         type = FetchType.Episodes,
@@ -172,10 +198,6 @@ class DetailsRenderTest {
                         onTracker = { taps += "tracker" },
                         onDownload = {},
                         onShare = { taps += "share" },
-                        onWeb = {},
-                        onCopy = null,
-                        onInterval = null,
-                        onCategory = null,
                     )
                     DetailsProgress(8, 12, next)
                     ExpandableAnimeDescription(
@@ -185,37 +207,106 @@ class DetailsRenderTest {
                 }
             }
         }
-        var previousWidth = 0
-        for (choice in listOf(ThemeKeys.COMPACT, ThemeKeys.EXPRESSIVE)) {
-            compose.runOnIdle { layout = choice }
-            compose.waitForIdle()
-            for (label in listOf(
-                "Solstice",
-                "Studio Sun",
-                "Source: Fixture",
-                "Two suns",
-                "Fantasy",
-                "Up next: Night",
-                "8 of 12 episodes watched",
-                download,
-            )) {
-                compose.onNodeWithText(label).assertExists()
-            }
-            val cover = compose.onNodeWithContentDescription("Open anime artwork")
-            compose.waitUntil(5000) {
-                val image = cover.captureToImage().toPixelMap()
-                image[image.width / 2, image.height / 2] == Color.Red
-            }
-            val width = cover.fetchSemanticsNode().size.width
-            assertTrue(width > previousWidth)
-            previousWidth = width
-            cover.performClick()
-            for (label in listOf(library, "Continue watching", tracker, share)) {
-                compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp).performClick()
+        for (night in listOf(false, true)) {
+            var previousWidth = 0
+            for (choice in listOf(ThemeKeys.COMPACT, ThemeKeys.EXPRESSIVE)) {
+                compose.runOnIdle {
+                    dark = night
+                    layout = choice
+                }
+                compose.waitForIdle()
+                for (label in listOf(
+                    "Solstice",
+                    "Studio Sun",
+                    "Source: Fixture",
+                    "Two suns",
+                    "Fantasy",
+                    "Up next: Night",
+                    "Watch progress",
+                    "8 / 12 episodes",
+                    download,
+                )) {
+                    compose.onNodeWithText(label).assertExists()
+                }
+                val cover = compose.onNodeWithContentDescription("Open anime artwork")
+                compose.onNodeWithText("More").assertDoesNotExist()
+                fun bounds(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+                val sourceChip = bounds("Source: Fixture")
+                val status = bounds("Ongoing")
+                assertTrue(sourceChip.right <= status.left)
+                assertEquals(sourceChip.center.y, status.center.y, 2f)
+                assertEquals(bounds(tracker).center.y, bounds(download).center.y, 2f)
+                assertEquals(bounds(share).center.y, bounds(download).center.y, 2f)
+                assertTrue(bounds("Watch progress").right <= bounds("8 / 12 episodes").left)
+                compose.waitUntil(5000) {
+                    val image = cover.captureToImage().toPixelMap()
+                    image[image.width / 2, image.height / 2] == Color.Red
+                }
+                val title = bounds("Solstice")
+                val y = title.top.toInt() + 2
+                compose.waitUntil(5000) {
+                    val pixel = compose.onRoot().captureToImage().toPixelMap()[2, y]
+                    if (night) pixel.red > pixel.blue + 0.1f else pixel.blue > pixel.red + 0.1f
+                }
+                val pixels = compose.onRoot().captureToImage().toPixelMap()
+                assertEquals(pixels[2, y], pixels[title.center.x.toInt(), y])
+                assertTrue(ink.contrastOn(pixels[2, y]) >= 4.5f)
+                val bar = bounds("Watch progress").bottom.toInt() until bounds("Up next: Night").top.toInt()
+                assertTrue(
+                    bar.count { row ->
+                        pixels[pixels.width / 2, row] == accent && pixels[pixels.width * 4 / 5, row] != accent
+                    } >= 8,
+                )
+                val genre = compose.onNodeWithText("Fantasy").assertHeightIsAtLeast(48.dp).captureToImage().toPixelMap()
+                assertEquals(chip, genre[genre.width / 2, genre.height / 2 - 18])
+                val width = cover.fetchSemanticsNode().size.width
+                assertTrue(width > previousWidth)
+                previousWidth = width
+                cover.performClick()
+                for (label in listOf(library, "Continue watching", tracker, share)) {
+                    compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp).performClick()
+                }
             }
         }
         val expected = listOf("cover", "library", "watch", "tracker", "share")
-        assertEquals(expected + expected, taps)
+        assertEquals(List(4) { expected }.flatten(), taps)
+    }
+
+    @Test
+    fun toolbarKeepsAllFourActionsWithoutDuplicatingCategories() {
+        val calls = mutableListOf<String>()
+        compose.setContent {
+            AnimeToolbar(
+                title = "Solstice",
+                hasFilters = false,
+                navigateUp = {},
+                onClickFilter = {},
+                onClickShare = null,
+                onClickDownload = null,
+                onClickEditCategory = { calls += "category" },
+                onClickRefresh = {},
+                onClickMigrate = null,
+                onClickSettings = null,
+                onClickSkipIntro = null,
+                onClickEditNotes = {},
+                onClickEditInfo = null,
+                actionModeCounter = 0,
+                onCancelActionMode = {},
+                onSelectAll = {},
+                onInvertSelection = {},
+                titleAlphaProvider = { 1f },
+                backgroundAlphaProvider = { 1f },
+                enhanced = true,
+                onWeb = { calls += "web" },
+                onCopy = { calls += "copy" },
+                onInterval = { calls += "interval" },
+            )
+        }
+        for (label in listOf("Open in WebView", "Copy link", "Set interval", "Edit categories")) {
+            compose.onNodeWithContentDescription("More options").performClick()
+            compose.onNodeWithText(label).performClick()
+        }
+        assertEquals(listOf("web", "copy", "interval", "category"), calls)
     }
 
     @Test
@@ -324,7 +415,7 @@ class DetailsRenderTest {
         compose.waitForIdle()
         compose.onNodeWithText("Timeout", substring = true).assertExists()
         compose.onNodeWithText(retry).performClick()
-        compose.onNodeWithText("1 of 2 episodes watched").assertIsDisplayed()
+        compose.onNodeWithText("1 / 2 episodes").assertIsDisplayed()
         assertEquals(1, retries)
     }
 
@@ -363,6 +454,7 @@ class DetailsRenderTest {
             val episode = Episode.create().copy(
                 id = index.toLong(),
                 name = "Item $index",
+                previewUrl = if (index == 0) "fixture://episode" else null,
                 seen = index == 0,
                 bookmark = index == 1,
                 fillermark = index == 1,
@@ -373,6 +465,8 @@ class DetailsRenderTest {
             EpisodeList.Item(episode, download, 0)
         }
         var selected by mutableStateOf(false)
+        var previews by mutableStateOf(true)
+        var placeholder = Color.Unspecified
         var layout by mutableStateOf(ThemeKeys.COMPACT)
         var returned by mutableStateOf(false)
         var opened = -1L
@@ -381,6 +475,7 @@ class DetailsRenderTest {
         var bookmark = ""
         compose.setContent {
             val grid = rememberLazyGridState()
+            placeholder = MaterialTheme.colorScheme.secondaryContainer
             val rows = items.toMutableList()
             if (selected) rows[0] = rows[0].copy(selected = true)
             if (returned) rows[700] = rows[700].copy(episode = rows[700].episode.copy(seen = true))
@@ -397,7 +492,7 @@ class DetailsRenderTest {
                     episodes = episodes,
                     isAnyEpisodeSelected = selected,
                     showSummaries = true,
-                    showPreviews = true,
+                    showPreviews = previews,
                     episodeSwipeStartAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
                     episodeSwipeEndAction = LibraryPreferences.EpisodeSwipeAction.Disabled,
                     onEpisodeClicked = { ep, _ -> opened = ep.id },
@@ -415,6 +510,14 @@ class DetailsRenderTest {
             compose.onNodeWithText("0:03/1:00").assertExists()
         }
         compose.onNodeWithText("Missing 2 episodes").assertExists()
+        fun thumbnail(index: Int): Color {
+            val row = compose.onNodeWithText("Item $index").captureToImage().toPixelMap()
+            return row[80, row.height / 2]
+        }
+        compose.waitUntil(5000) { thumbnail(0) == Color.Red }
+        assertEquals(placeholder, thumbnail(2))
+        compose.runOnIdle { previews = false }
+        assertEquals(placeholder, thumbnail(0))
         compose.onNodeWithText(filler, substring = true).assertExists()
         compose.onNodeWithContentDescription(bookmark).assertExists()
         compose.onNode(hasStateDescription("Downloaded"), useUnmergedTree = true).assertExists()
