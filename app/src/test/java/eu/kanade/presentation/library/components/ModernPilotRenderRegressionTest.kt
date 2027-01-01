@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
@@ -88,9 +89,12 @@ import eu.kanade.presentation.theme.ModernSharpWallpaper
 import eu.kanade.presentation.theme.PaletteSelection
 import eu.kanade.presentation.theme.PersonalWallpaper
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import eu.kanade.presentation.theme.WallpaperImages
+import eu.kanade.presentation.theme.WallpaperRevision
 import eu.kanade.presentation.theme.WallpaperStore
 import eu.kanade.presentation.theme.asVisualPalette
 import eu.kanade.presentation.theme.forSession
+import eu.kanade.presentation.theme.headerWash
 import eu.kanade.presentation.theme.modernWallpaperResource
 import eu.kanade.presentation.theme.palette.Intensity
 import eu.kanade.presentation.theme.palette.PalettePreset
@@ -98,6 +102,7 @@ import eu.kanade.presentation.theme.palette.PaletteSource
 import eu.kanade.presentation.theme.palette.contrastOn
 import eu.kanade.presentation.theme.prepareWallpaper
 import eu.kanade.presentation.theme.rememberWallpaperRevision
+import eu.kanade.presentation.theme.resolveModernLibraryChrome
 import eu.kanade.presentation.theme.visibleWallpaper
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
@@ -653,25 +658,162 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
         var query: String? by mutableStateOf(null)
         val filterCalls = AtomicInteger()
         render {
-            LibraryToolbar(
-                hasActiveFilters = true,
-                selectedCount = 0,
-                title = LibraryToolbarTitle("Library fixture"),
-                sets = emptyList(), activeSetKey = "",
-                categories = listOf(Category(1, "Watching", 0, 0, false), Category(2, "Completed", 1, 0, false)),
-                activeCategoryIndex = 0, showCategoryTabs = true,
-                groupType = LibraryGroup.UNGROUPED, hasCategories = true,
-                getItemCountForCategory = { 6 },
-                onClickSettings = {}, onClickUnselectAll = {}, onClickSelectAll = {}, onClickInvertSelection = {},
-                onSelectSet = {}, onManageSets = {}, onSelectCategory = {},
-                onClickFilter = { filterCalls.incrementAndGet() }, onClickSort = {}, onClickRefresh = {},
-                onClickGlobalUpdate = {}, onClickOpenRandomAnime = {},
-                searchQuery = query, onSearchQueryChange = { query = it }, scrollBehavior = null,
-            )
+            Header(query, { query = it }, { filterCalls.incrementAndGet() })
         }
         assertModernPilotGolden("header_$suffix", compose.onRoot())
         compose.onNode(hasText("Filter") and hasClickAction()).performClick()
         assertEquals(1, filterCalls.get())
+    }
+
+    @Composable
+    private fun Header(query: String? = null, search: (String?) -> Unit = {}, filter: () -> Unit = {}) {
+        LibraryToolbar(
+            hasActiveFilters = true,
+            selectedCount = 0,
+            title = LibraryToolbarTitle("Library fixture"),
+            sets = emptyList(), activeSetKey = "",
+            categories = listOf(Category(1, "Watching", 0, 0, false), Category(2, "Completed", 1, 0, false)),
+            activeCategoryIndex = 0, showCategoryTabs = true,
+            groupType = LibraryGroup.UNGROUPED, hasCategories = true,
+            getItemCountForCategory = { 6 },
+            onClickSettings = {}, onClickUnselectAll = {}, onClickSelectAll = {}, onClickInvertSelection = {},
+            onSelectSet = {}, onManageSets = {}, onSelectCategory = {},
+            onClickFilter = filter, onClickSort = {}, onClickRefresh = {},
+            onClickGlobalUpdate = {}, onClickOpenRandomAnime = {},
+            searchQuery = query, onSearchQueryChange = search, scrollBehavior = null,
+        )
+    }
+
+    @Test
+    fun personalWallpaperRunsThroughSearchTitleAndContentAndDisappearsInPrivateSession() {
+        val source = if (width == 432) PaletteSource.MONOCHROME else PaletteSource.MATCH_THEME
+        val selection = PaletteSelection(PalettePreset.CUSTOM, source, "#FF0000")
+        var image by mutableStateOf(Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888))
+        var showHeader by mutableStateOf(false)
+        var privateSession by mutableStateOf(false)
+        var titleInk = Color.Unspecified
+        var subtitleInk = Color.Unspecified
+        compose.setContent {
+            val revision = WallpaperRevision(
+                "fixture",
+                WallpaperImages(image, image, image),
+                requireNotNull(PalettePreset.EMERALD.seeds),
+            )
+            BaseTachiyomiTheme(
+                AppTheme.DEFAULT,
+                dark && width == 320,
+                DesignStyle.MODERN,
+                ModernThemePreset.CUSTOM,
+                wallpaperEnabled = true,
+                selection = selection,
+                privateSession = privateSession,
+                wallpaper = revision,
+            ) {
+                val colors = MaterialTheme.colorScheme
+                titleInk = colors.onBackground
+                subtitleInk = colors.onSurfaceVariant
+                Box(Modifier.fillMaxSize().background(colors.surface)) {
+                    ModernSharpWallpaper()
+                    if (showHeader) Header()
+                }
+            }
+        }
+        var hidden: IntArray? = null
+        val searchPixels = mutableSetOf<Int>()
+        val titlePixels = mutableSetOf<Int>()
+        for (pattern in listOf(listOf(Color.White), listOf(Color.Black), listOf(Color.Red, Color.White, Color.Black))) {
+            val bitmap = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint()
+            repeat(240) { y ->
+                paint.color = pattern[y % pattern.size].toArgb()
+                canvas.drawRect(0f, y.toFloat(), 120f, y + 1f, paint)
+            }
+            compose.runOnIdle {
+                privateSession = false
+                showHeader = false
+                image = bitmap
+            }
+            val behind = compose.onRoot().captureToImage().toPixelMap()
+            compose.runOnIdle { showHeader = true }
+            val search = compose.onNode(
+                hasSetTextAction(),
+            ).assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+            val title = compose.onNodeWithText("Library fixture").fetchSemanticsNode().boundsInRoot
+            val subtitle = compose.onNodeWithText("Koleksi anime kamu").fetchSemanticsNode().boundsInRoot
+            val page = compose.onRoot().captureToImage().toPixelMap()
+            // The outside gutter crosses both former opaque surfaces and the boundary with the content.
+            for (y in 0 until page.height) {
+                assertEquals("Wallpaper cut at y=$y", behind[2, y], page[2, y])
+            }
+            for ((bounds, ink) in listOf(title to titleInk, subtitle to subtitleInk)) {
+                for (y in bounds.top.toInt() until bounds.bottom.toInt()) {
+                    assertTrue(ink.contrastOn(behind[bounds.center.x.toInt(), y]) >= 4.5f)
+                }
+            }
+            val field = page[search.right.toInt() - 24, search.center.y.toInt()]
+            assertTrue(subtitleInk.contrastOn(field) >= 4.5f)
+            searchPixels += field.toArgb()
+            titlePixels += page[2, title.center.y.toInt()].toArgb()
+            compose.runOnIdle { privateSession = true }
+            val masked = compose.onRoot().captureToImage().toPixelMap()
+            val height = subtitle.bottom.toInt()
+            val pixels = IntArray(masked.width * height) { masked[it % masked.width, it / masked.width].toArgb() }
+            hidden?.let { assertTrue("Private header leaked wallpaper", it.contentEquals(pixels)) }
+            hidden = pixels
+        }
+        assertTrue("Search surface hid the wallpaper", searchPixels.size > 1)
+        assertTrue("Title surface hid the wallpaper", titlePixels.size > 1)
+    }
+
+    @Test
+    fun authoredArtworkShowsThroughTheHeaderAndFadesIntoContent() {
+        val source = if (width == 432) PaletteSource.MATCH_THEME else PaletteSource.BLOOD_ECLIPSE
+        val result = PaletteSelection(
+            PalettePreset.EMERALD,
+            source,
+            "#FF0000",
+        ).resolve(dark, dark && width == 320, null)
+        val palette = requireNotNull(result.effects).asVisualPalette(result.scheme)
+        val scheme = requireNotNull(palette.componentScheme)
+        val identity = ModernArtworkIdentity.EMERALD_FOLIAGE
+        val chrome = requireNotNull(resolveModernLibraryChrome(palette, identity))
+        val wash = chrome.headerWash(scheme.background)
+        var showHeader by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalModernVisualPalette provides palette,
+                LocalModernArtworkIdentity provides identity,
+            ) {
+                MaterialTheme(colorScheme = scheme) {
+                    Box(Modifier.fillMaxSize().background(scheme.background)) {
+                        ModernSharpWallpaper()
+                        if (showHeader) Box(Modifier.testTag("header")) { Header() }
+                    }
+                }
+            }
+        }
+        val behind = compose.onRoot().captureToImage().toPixelMap()
+        compose.runOnIdle { showHeader = true }
+        val bottom = compose.onNodeWithTag("header").fetchSemanticsNode().boundsInRoot.bottom.toInt()
+        val page = compose.onRoot().captureToImage().toPixelMap()
+        val subtitle = compose.onNodeWithText("Koleksi anime kamu").fetchSemanticsNode().boundsInRoot
+        val fade = with(compose.density) { 48.dp.roundToPx() }
+        val samples = mutableSetOf<Int>()
+        for (y in 0 until page.height) {
+            val remaining = ((bottom - y) / fade.toFloat()).coerceIn(0f, 1f)
+            val expected = wash.copy(alpha = wash.alpha * remaining).compositeOver(behind[2, y])
+            val actual = page[2, y]
+            assertEquals(expected.red, actual.red, 0.02f)
+            assertEquals(expected.green, actual.green, 0.02f)
+            assertEquals(expected.blue, actual.blue, 0.02f)
+            if (y < subtitle.bottom) {
+                samples += actual.toArgb()
+                assertTrue(chrome.titleColor.contrastOn(actual) >= 4.5f)
+                assertTrue(chrome.headerSubtitleColor.contrastOn(actual) >= 4.5f)
+            }
+        }
+        assertTrue("Expected artwork under the header", samples.size > 2)
     }
 
     @Test

@@ -14,9 +14,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.theme.palette.contrastOn
 
 /**
  * Pustaka chrome authored for the six owner reference images.
@@ -271,6 +274,23 @@ internal fun resolveModernLibraryChrome(
         focusBorder = scheme.primary.readableOn(limitingPanel, 3f),
         usesPalette = true,
     )
+}
+
+internal fun ModernLibraryChrome.searchSurface() = if (usesPalette) {
+    copy(surfaceStart = surfaceStart.copy(alpha = 0.70f), surfaceEnd = surfaceEnd.copy(alpha = 0.70f))
+} else {
+    this
+}
+
+/** The brightest or darkest possible artwork pixel bounds the header labels. */
+internal fun ModernLibraryChrome.headerWash(background: Color): Color {
+    val worst = if (background.luminance() < 0.5f) Color.White else Color.Black
+    for (step in 0..50) {
+        val wash = background.copy(alpha = step / 50f)
+        val fill = wash.compositeOver(worst)
+        if (titleColor.contrastOn(fill) >= 4.65f && headerSubtitleColor.contrastOn(fill) >= 4.65f) return wash
+    }
+    return background.copy(alpha = 1f)
 }
 
 /**

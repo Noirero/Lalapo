@@ -56,6 +56,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
@@ -76,12 +78,16 @@ import eu.kanade.presentation.components.modernBorderHighlight
 import eu.kanade.presentation.components.modernSurfaceTreatment
 import eu.kanade.presentation.theme.LocalModernArtworkIdentity
 import eu.kanade.presentation.theme.LocalModernVisualPalette
+import eu.kanade.presentation.theme.LocalPersonalWallpaper
 import eu.kanade.presentation.theme.ModernLibraryGeometry
 import eu.kanade.presentation.theme.ModernLibraryTitleMotif
+import eu.kanade.presentation.theme.headerWash
 import eu.kanade.presentation.theme.modernLibraryChromeSurface
 import eu.kanade.presentation.theme.modernLibrarySetSelectorWidth
 import eu.kanade.presentation.theme.resolveGlassPalette
 import eu.kanade.presentation.theme.resolveModernLibraryChrome
+import eu.kanade.presentation.theme.searchSurface
+import eu.kanade.presentation.theme.visibleWallpaper
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.model.CategorySet
 import tachiyomi.domain.library.model.LibraryGroup
@@ -194,7 +200,27 @@ private fun LibraryRegularToolbar(
     val modernPalette = LocalModernVisualPalette.current
     val isModern = modernPalette.isModern
     val glass = modernPalette.resolveGlassPalette(MaterialTheme.colorScheme)
-    val chrome = resolveModernLibraryChrome(modernPalette, LocalModernArtworkIdentity.current)
+    val identity = LocalModernArtworkIdentity.current
+    val chrome = resolveModernLibraryChrome(modernPalette, identity)
+    val scheme = modernPalette.componentScheme
+    val artwork = modernPalette.visibleWallpaper(identity) != null
+    val wallpaper = artwork || LocalPersonalWallpaper.current != null
+    val headerColor = if (wallpaper) Color.Transparent else scheme?.surface ?: Color.Transparent
+    // Personal wallpaper already has a full-page wash. Only authored artwork needs a local fade.
+    val header = if (artwork && scheme != null && chrome != null) {
+        Modifier.drawWithCache {
+            val wash = chrome.headerWash(scheme.background)
+            val brush = Brush.verticalGradient(
+                listOf(wash, wash.copy(alpha = 0f)),
+                // The filter row always follows the subtitle, including at large font scales.
+                startY = size.height - ModernLibraryGeometry.TouchTarget.toPx(),
+                endY = size.height,
+            )
+            onDrawBehind { drawRect(brush) }
+        }
+    } else {
+        Modifier
+    }
     val useMiyorareVisuals = chrome != null
     val controlShape = chrome?.controlShape ?: RoundedCornerShape(22.dp)
     val setSelectorWeight = chrome?.setSelectorWeight ?: 0.42f
@@ -210,7 +236,7 @@ private fun LibraryRegularToolbar(
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        Column {
+        Column(modifier = header) {
             TopAppBar(
                 navigationIcon = {
                     IconButton(
@@ -246,7 +272,11 @@ private fun LibraryRegularToolbar(
                                     ModernLibraryGeometry.SearchTouchInset,
                                 )
                                 .height(searchHeight)
-                                .modernLibraryChromeSurface(chrome!!, shape = controlShape, emphasized = searchFocused),
+                                .modernLibraryChromeSurface(
+                                    chrome!!.searchSurface(),
+                                    shape = controlShape,
+                                    emphasized = searchFocused,
+                                ),
                             singleLine = true,
                             interactionSource = searchInteraction,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -371,9 +401,9 @@ private fun LibraryRegularToolbar(
                 scrollBehavior = scrollBehavior,
                 colors = if (isModern) {
                     TopAppBarDefaults.topAppBarColors(
-                        containerColor = modernPalette.componentScheme?.surface ?: Color.Transparent,
-                        scrolledContainerColor = if (useMiyorareVisuals) {
-                            modernPalette.componentScheme?.surface ?: Color.Transparent
+                        containerColor = headerColor,
+                        scrolledContainerColor = if (wallpaper || useMiyorareVisuals) {
+                            headerColor
                         } else {
                             MaterialTheme.colorScheme.surfaceContainer
                         },
@@ -386,7 +416,7 @@ private fun LibraryRegularToolbar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(modernPalette.componentScheme?.surface ?: Color.Transparent)
+                    .background(headerColor)
                     .padding(
                         horizontal = if (useMiyorareVisuals) ModernLibraryGeometry.TitleMargin else 16.dp,
                         vertical = 8.dp,
@@ -415,7 +445,7 @@ private fun LibraryRegularToolbar(
                             } else {
                                 MaterialTheme.typography.headlineSmall
                             },
-                            color = chrome?.titleColor ?: Color.Unspecified,
+                            color = chrome?.titleColor ?: scheme?.onBackground ?: Color.Unspecified,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
