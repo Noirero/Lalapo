@@ -432,6 +432,7 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
         val palette = requireNotNull(resolved.effects).asVisualPalette(resolved.scheme)
         val scheme = requireNotNull(palette.componentScheme)
         var image by mutableStateOf(Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888))
+        var showCard by mutableStateOf(false)
         compose.setContent {
             CompositionLocalProvider(
                 LocalModernVisualPalette provides palette,
@@ -440,15 +441,17 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
                 MaterialTheme(colorScheme = scheme) {
                     Box(Modifier.fillMaxSize()) {
                         PersonalWallpaper(image, sharp = true)
-                        Box(Modifier.padding(16.dp).width(148.dp)) {
-                            AnimeComfortableGridItem(
-                                coverData = cover(0),
-                                title = "Sun",
-                                onClick = {},
-                                onLongClick = {},
-                                isSelected = false,
-                                useModernLibraryTreatment = true,
-                            )
+                        if (showCard) {
+                            Box(Modifier.padding(16.dp).width(148.dp)) {
+                                AnimeComfortableGridItem(
+                                    coverData = cover(0),
+                                    title = "Sun",
+                                    onClick = {},
+                                    onLongClick = {},
+                                    isSelected = false,
+                                    useModernLibraryTreatment = true,
+                                )
+                            }
                         }
                     }
                 }
@@ -462,16 +465,29 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
                 paint.color = pattern[y % pattern.size].toArgb()
                 canvas.drawRect(0f, y.toFloat(), 120f, y + 1f, paint)
             }
-            compose.runOnIdle { image = bitmap }
+            compose.runOnIdle {
+                showCard = false
+                image = bitmap
+            }
+            val wallpaper = compose.onRoot().captureToImage().toPixelMap()
+            compose.runOnIdle { showCard = true }
             val title = compose.onNodeWithText("Sun", useUnmergedTree = true).assertIsDisplayed()
             val bounds = title.fetchSemanticsNode().boundsInRoot
             val page = compose.onRoot().captureToImage().toPixelMap()
-            val x = bounds.center.x.toInt()
-            val y = bounds.top.toInt() + 1
-            assertEquals(page[2, y], page[x, y])
-            for (row in y until bounds.bottom.toInt()) {
-                assertTrue(scheme.onBackground.contrastOn(page[2, row]) >= 4.5f)
+            // Compare the same screen coordinates, including the blank second line reserved by the grid.
+            val columns = bounds.left.toInt() until bounds.right.toInt()
+            val rows = bounds.top.toInt() until bounds.bottom.toInt()
+            var unchanged = 0
+            var ink = 0
+            for (y in rows) {
+                for (x in columns) {
+                    if (page[x, y] == wallpaper[x, y]) unchanged++
+                    if (page[x, y] == scheme.onBackground) ink++
+                    assertTrue(scheme.onBackground.contrastOn(wallpaper[x, y]) >= 4.5f)
+                }
             }
+            assertTrue("Title ink missing on $pattern", ink > 0)
+            assertTrue("Title obscures wallpaper on $pattern", unchanged > columns.count() * rows.count() / 2)
         }
     }
 
