@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -43,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -98,6 +100,7 @@ import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.animiru.AMMR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.FastScrollIrregularLazyVerticalGrid
 import tachiyomi.presentation.core.components.Scroller.EXACT_HEIGHT_KEY_PREFIX
@@ -106,6 +109,8 @@ import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.source.local.isLocal
+import java.text.DateFormat
+import java.util.Date
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -213,13 +218,21 @@ internal fun AnimeScreen(
                 if (episodes) state.episodes.size else state.seasons.sumOf { it.seasonAnime.totalCount }.toInt()
             }
             val next = details.next?.takeIf { details.canPlay(state, it) }
+            val airing = state.nextAiringEpisode.takeIf {
+                episodes && showNextEpisodeAirTime && anime.status.toInt() != SAnime.COMPLETED &&
+                    it.first > 0 && state.airingTime > 0L
+            }
             DetailsHero(
                 anime,
                 remember(state.source) { state.source.getNameForAnimeInfo() },
                 details.layout,
                 top,
                 onCoverClicked,
-                onSearch,
+                airing = airing?.let { (number, seconds) ->
+                    val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                    stringResource(AMMR.strings.details_airing, number, date.format(Date(seconds * 1000)))
+                },
+                search = onSearch,
             )
             if (!state.isAnySelected) {
                 DetailsActions(
@@ -510,7 +523,14 @@ private fun AnimeScreenSmallImpl(
         val density = LocalDensity.current
         val containerHeightPx = with(density) { this@BoxWithConstraints.maxHeight.roundToPx() }
         // <-- AY
+        if (details != null) DetailsArtwork(state.anime)
         Scaffold(
+            containerColor = if (details == null) MaterialTheme.colorScheme.background else Color.Transparent,
+            contentColor = if (details == null) {
+                MaterialTheme.colorScheme.onBackground
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             topBar = {
                 val selectedEpisodeCount: Int = remember(episodes) {
                     episodes.count { it.selected }
@@ -556,9 +576,7 @@ private fun AnimeScreenSmallImpl(
                     onSelectAll = { onAllEpisodeSelected(true) },
                     onInvertSelection = { onInvertSelection() },
                     titleAlphaProvider = { titleAlpha },
-                    backgroundAlphaProvider = {
-                        if (details == null) backgroundAlpha else backgroundAlpha.coerceAtLeast(0.5f)
-                    },
+                    backgroundAlphaProvider = { backgroundAlpha },
                     // AY -->
                     modifier = Modifier.onSizeChanged { toolbarHeight = it.height },
                     // <-- AY
@@ -776,6 +794,8 @@ private fun AnimeScreenSmallImpl(
                                 onClick = onFilterClicked,
                                 fetchType = state.anime.fetchType,
                                 enhanced = details != null,
+                                onSettings = details?.openSettings,
+                                filterActive = state.filterActive,
                                 modifier = Modifier.ignorePadding(offsetGridPaddingPx),
                             )
                             if (details != null) DetailsNotice(state, details, onRefresh)
@@ -972,7 +992,14 @@ private fun AnimeScreenLargeImpl(
         val density = LocalDensity.current
         val containerHeightPx = with(density) { this@BoxWithConstraints.maxHeight.roundToPx() }
         // <-- AY
+        if (details != null) DetailsArtwork(state.anime)
         Scaffold(
+            containerColor = if (details == null) MaterialTheme.colorScheme.background else Color.Transparent,
+            contentColor = if (details == null) {
+                MaterialTheme.colorScheme.onBackground
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             topBar = {
                 val selectedEpisodeCount = remember(episodes) {
                     episodes.count { it.selected }
@@ -1160,6 +1187,8 @@ private fun AnimeScreenLargeImpl(
                                         onClick = onFilterButtonClicked,
                                         fetchType = state.anime.fetchType,
                                         enhanced = details != null,
+                                        onSettings = details?.openSettings,
+                                        filterActive = state.filterActive,
                                         modifier = Modifier.ignorePadding(offsetGridPaddingPx),
                                     )
                                     if (details != null) DetailsNotice(state, details, onRefresh)

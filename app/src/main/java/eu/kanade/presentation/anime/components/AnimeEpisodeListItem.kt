@@ -153,7 +153,7 @@ fun AnimeEpisodeListItem(
                                 if (selected) {
                                     MaterialTheme.colorScheme.secondaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
                                 },
                             )
                             .semantics { this.selected = selected }
@@ -204,7 +204,14 @@ fun AnimeEpisodeListItem(
                 Column(Modifier.weight(1f)) {
                     Text(title, color = ink, style = MaterialTheme.typography.titleSmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (seen) Icon(Icons.Outlined.Visibility, null, Modifier.size(16.dp), tint = ink)
+                        if (seen) {
+                            Icon(
+                                Icons.Outlined.Visibility,
+                                null,
+                                Modifier.padding(end = 4.dp).size(16.dp),
+                                tint = ink,
+                            )
+                        }
                         Text(
                             watchProgress ?: stringResource(
                                 if (seen) AMMR.strings.details_seen else AMMR.strings.details_unseen,

@@ -4,6 +4,7 @@ package eu.kanade.presentation.anime
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuItem
@@ -65,6 +66,7 @@ fun SeasonSettingsDialog(
 
     // Overflow action
     onSetAsDefault: (applyToExistingAnime: Boolean) -> Unit,
+    initialPage: Int = 0,
 ) {
     val context = LocalContext.current
     var showSetAsDefaultDialog by rememberSaveable { mutableStateOf(false) }
@@ -79,6 +81,7 @@ fun SeasonSettingsDialog(
     val downloadedOnly = remember { context.appGraph.basePreferences.downloadedOnly.get() }
 
     TabbedDialog(
+        pagerState = rememberPagerState(initialPage = initialPage) { 3 },
         onDismissRequest = onDismissRequest,
         tabTitles = listOf(
             stringResource(MR.strings.action_filter),

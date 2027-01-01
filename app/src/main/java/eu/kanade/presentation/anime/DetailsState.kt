@@ -37,6 +37,7 @@ internal data class DetailsOptions(
     val layout: String,
     val offline: Boolean,
     val next: Episode?,
+    val openSettings: (Int) -> Unit,
     val reset: suspend () -> Boolean,
 )
 

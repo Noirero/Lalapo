@@ -1,15 +1,19 @@
 package eu.kanade.presentation.anime
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,45 +28,43 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import eu.kanade.domain.ui.ThemeKeys
 import eu.kanade.presentation.anime.components.watchingProgress
 import eu.kanade.presentation.components.DownloadDropdownMenu
-import eu.kanade.presentation.theme.artworkWash
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
-import eu.kanade.tachiyomi.data.coil.useBackground
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.episode.model.Episode
@@ -94,36 +96,16 @@ internal fun DetailsHero(
     layout: String,
     top: Dp,
     onCover: () -> Unit,
+    airing: String? = null,
     search: (String, Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val centered = layout == ThemeKeys.EXPRESSIVE
     val placeholder = ColorPainter(colors.surfaceVariant)
-    val backdrop = remember(context, anime) { ImageRequest.Builder(context).data(anime).useBackground(true).build() }
-    var useCover by remember(backdrop) { mutableStateOf(false) }
-    val wash = remember(colors) { colors.artworkWash() }
-    Box(Modifier.fillMaxWidth().background(colors.surface)) {
-        // Try custom and source backgrounds first. A cover can exist even when neither does.
-        key(useCover) {
-            AsyncImage(
-                model = if (useCover) anime else backdrop,
-                contentDescription = null,
-                modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop,
-                onError = { useCover = true },
-                error = placeholder,
-            )
-        }
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to wash,
-                    0.75f to wash,
-                    1f to colors.surface.copy(alpha = 1f),
-                ),
-            ),
-        )
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = top + 6.dp, bottom = 10.dp)) {
+        val width = if (centered) 172.dp else minOf(132.dp, maxWidth * 0.33f)
+        val wideCards = centered || maxWidth - width >= 228.dp
         val cover: @Composable () -> Unit = {
             AsyncImage(
                 model = anime,
@@ -131,8 +113,9 @@ internal fun DetailsHero(
                 placeholder = placeholder,
                 error = placeholder,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.width(if (centered) 152.dp else 104.dp).aspectRatio(0.72f)
-                    .clip(MaterialTheme.shapes.large).clickable(onClick = onCover),
+                modifier = Modifier.width(width).aspectRatio(0.74f).clip(MaterialTheme.shapes.large)
+                    .border(1.dp, colors.outline.copy(alpha = 0.65f), MaterialTheme.shapes.large)
+                    .clickable(onClick = onCover),
             )
         }
         val info: @Composable () -> Unit = {
@@ -160,70 +143,78 @@ internal fun DetailsHero(
                     anime.title.ifBlank {
                         stringResource(MR.strings.unknown_title)
                     },
-                    MaterialTheme.typography.titleLarge,
+                    MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                     true,
                 )
                 if (anime.ogTitle.isNotBlank() && anime.ogTitle != anime.title) {
                     label(anime.ogTitle, MaterialTheme.typography.bodyMedium, true)
                 }
                 for (name in listOfNotNull(anime.author, anime.artist).filter { it.isNotBlank() }.distinct()) {
-                    label(name, MaterialTheme.typography.bodyMedium, true)
+                    label(name, MaterialTheme.typography.titleMedium, true)
                 }
-                val status = when (anime.status.toInt()) {
-                    SAnime.ONGOING -> MR.strings.ongoing
-                    SAnime.COMPLETED -> MR.strings.completed
-                    SAnime.LICENSED -> MR.strings.licensed
-                    SAnime.PUBLISHING_FINISHED -> MR.strings.publishing_finished
-                    SAnime.CANCELLED -> MR.strings.cancelled
-                    SAnime.ON_HIATUS -> MR.strings.on_hiatus
-                    SAnime.UPCOMING -> AYMR.strings.upcoming
-                    else -> null
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(
-                        6.dp,
-                        if (centered) Alignment.CenterHorizontally else Alignment.Start,
-                    ),
-                ) {
-                    if (sourceName.isNotBlank()) {
-                        Box(
-                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .clickable { search(sourceName, false) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                stringResource(AMMR.strings.details_source_name, sourceName),
-                                Modifier.background(colors.secondaryContainer, CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                color = colors.onSecondaryContainer,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-                    if (status != null) {
-                        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                stringResource(status),
-                                Modifier.background(colors.primaryContainer, CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                color = colors.onPrimaryContainer,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-                }
+                if (wideCards) DetailsMetadata(sourceName, anime.status.toInt(), airing, search)
             }
         }
-        val padding = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = top + 8.dp, bottom = 8.dp)
         if (centered) {
-            Column(padding, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                 cover()
                 info()
             }
         } else {
-            Row(padding, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                cover()
-                info()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Top) {
+                    cover()
+                    info()
+                }
+                if (!wideCards) DetailsMetadata(sourceName, anime.status.toInt(), airing, search)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailsMetadata(source: String, status: Int, airing: String?, search: (String, Boolean) -> Unit) {
+    val label = when (status) {
+        SAnime.ONGOING -> MR.strings.ongoing
+        SAnime.COMPLETED -> MR.strings.completed
+        SAnime.LICENSED -> MR.strings.licensed
+        SAnime.PUBLISHING_FINISHED -> MR.strings.publishing_finished
+        SAnime.CANCELLED -> MR.strings.cancelled
+        SAnime.ON_HIATUS -> MR.strings.on_hiatus
+        SAnime.UPCOMING -> AYMR.strings.upcoming
+        else -> MR.strings.unknown
+    }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
+        val card = Modifier.weight(1f).fillMaxHeight()
+        DetailsSurface(card, MaterialTheme.shapes.large) {
+            Column(
+                Modifier.fillMaxHeight().clickable(enabled = source.isNotBlank()) { search(source, false) }
+                    .heightIn(min = 64.dp).padding(10.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(stringResource(AMMR.strings.details_source_label), style = MaterialTheme.typography.labelMedium)
+                Text(source.ifBlank { stringResource(MR.strings.unknown) }, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        DetailsSurface(card, MaterialTheme.shapes.large) {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.Center) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        when (status) {
+                            SAnime.COMPLETED -> Icons.Outlined.Done
+                            SAnime.ONGOING -> Icons.Outlined.Sync
+                            else -> Icons.Outlined.Info
+                        },
+                        null,
+                        Modifier.size(16.dp),
+                    )
+                    Text(stringResource(MR.strings.status), style = MaterialTheme.typography.labelMedium)
+                }
+                Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+                if (airing != null) Text(airing, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -244,11 +235,17 @@ internal fun DetailsActions(
     onDownload: ((DownloadAction) -> Unit)?,
     onShare: (() -> Unit)?,
 ) {
-    val button = Modifier.heightIn(min = 48.dp)
+    val button = Modifier.heightIn(min = 52.dp)
     val padding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        FilledTonalButton(onClick = onLibrary, modifier = button.weight(1f), contentPadding = padding) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(
+            onClick = onLibrary,
+            modifier = button.weight(1f).fillMaxHeight(),
+            shape = MaterialTheme.shapes.large,
+            contentPadding = padding,
+        ) {
             Icon(if (favorite) Icons.Outlined.Done else Icons.Outlined.Add, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 stringResource(if (favorite) MR.strings.in_library else MR.strings.add_to_library),
                 textAlign = TextAlign.Center,
@@ -264,7 +261,8 @@ internal fun DetailsActions(
             Button(
                 onClick = onWatch,
                 enabled = next != null,
-                modifier = button.weight(1.3f),
+                modifier = button.weight(1f).fillMaxHeight(),
+                shape = MaterialTheme.shapes.large,
                 colors = ButtonDefaults.buttonColors(
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -272,12 +270,13 @@ internal fun DetailsActions(
                 contentPadding = padding,
             ) {
                 Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(stringResource(label), textAlign = TextAlign.Center)
             }
         }
     }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onTracker != null) {
@@ -318,6 +317,7 @@ private fun SecondaryAction(icon: ImageVector, label: String, modifier: Modifier
     TextButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         contentPadding = PaddingValues(4.dp),
     ) {
         Icon(icon, null, Modifier.size(18.dp))
@@ -328,35 +328,32 @@ private fun SecondaryAction(icon: ImageVector, label: String, modifier: Modifier
 @Composable
 internal fun DetailsProgress(watched: Int, total: Int, next: Episode?) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainer,
-        contentColor = colors.onSurface,
-    ) {
-        Column(Modifier.padding(12.dp), Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    DetailsSurface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Icon(Icons.Outlined.OndemandVideo, null, Modifier.size(20.dp))
                 Text(
-                    stringResource(AMMR.strings.details_progress),
+                    pluralStringResource(AYMR.plurals.anime_num_episodes, total, total),
                     Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                 )
+                Box(Modifier.width(1.dp).height(22.dp).background(colors.outlineVariant))
+                Icon(Icons.Outlined.Visibility, null, Modifier.size(20.dp))
                 Text(
-                    stringResource(AMMR.strings.details_episode_count, watched, total),
+                    stringResource(AMMR.strings.details_watched_count, watched),
                     Modifier.weight(1f),
-                    textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                LinearProgressIndicator(
+                    progress = { watchingProgress(watched, total) },
+                    modifier = Modifier.weight(0.65f).height(6.dp).clip(CircleShape),
                     color = colors.primary,
-                    style = MaterialTheme.typography.labelLarge,
+                    trackColor = colors.primary.copy(alpha = 0.24f),
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
                 )
             }
-            LinearProgressIndicator(
-                progress = { watchingProgress(watched, total) },
-                modifier = Modifier.fillMaxWidth().height(7.dp),
-                color = colors.primary,
-                trackColor = colors.primary.copy(alpha = 0.24f),
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
             if (next != null && next.name.isNotBlank()) {
                 Text(
                     stringResource(AMMR.strings.details_next, next.name),
