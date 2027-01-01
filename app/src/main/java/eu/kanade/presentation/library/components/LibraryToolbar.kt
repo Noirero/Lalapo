@@ -1,10 +1,8 @@
 package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,13 +58,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -80,7 +73,6 @@ import eu.kanade.presentation.theme.LocalModernArtworkIdentity
 import eu.kanade.presentation.theme.LocalModernVisualPalette
 import eu.kanade.presentation.theme.LocalPersonalWallpaper
 import eu.kanade.presentation.theme.ModernLibraryGeometry
-import eu.kanade.presentation.theme.ModernLibraryTitleMotif
 import eu.kanade.presentation.theme.headerWash
 import eu.kanade.presentation.theme.modernLibraryChromeSurface
 import eu.kanade.presentation.theme.modernLibrarySetSelectorWidth
@@ -134,7 +126,7 @@ fun LibraryToolbar(
         onClickInvertSelection = onClickInvertSelection,
     )
     else -> LibraryRegularToolbar(
-        title = title,
+        numberOfAnime = title.numberOfAnime,
         hasFilters = hasActiveFilters,
         sets = sets,
         activeSetKey = activeSetKey,
@@ -161,7 +153,7 @@ fun LibraryToolbar(
 
 @Composable
 private fun LibraryRegularToolbar(
-    title: LibraryToolbarTitle,
+    numberOfAnime: Int?,
     hasFilters: Boolean,
     sets: List<CategorySet>,
     activeSetKey: String,
@@ -196,7 +188,6 @@ private fun LibraryRegularToolbar(
         LibraryGroup.UNGROUPED -> stringResource(AMMR.strings.group)
         else -> stringResource(MR.strings.categories)
     }
-    val pillAlpha = if (isSystemInDarkTheme()) 0.12f else 0.08f
     val modernPalette = LocalModernVisualPalette.current
     val isModern = modernPalette.isModern
     val glass = modernPalette.resolveGlassPalette(MaterialTheme.colorScheme)
@@ -212,7 +203,7 @@ private fun LibraryRegularToolbar(
             val wash = chrome.headerWash(scheme.background)
             val brush = Brush.verticalGradient(
                 listOf(wash, wash.copy(alpha = 0f)),
-                // The filter row always follows the subtitle, including at large font scales.
+                // Fade through the last row of controls without a hard edge above the grid.
                 startY = size.height - ModernLibraryGeometry.TouchTarget.toPx(),
                 endY = size.height,
             )
@@ -380,6 +371,9 @@ private fun LibraryRegularToolbar(
                     }
                 },
                 actions = {
+                    if (numberOfAnime != null) {
+                        Pill(text = numberOfAnime.toString(), fontSize = 14.sp)
+                    }
                     AppBarActions(
                         actions = listOf(
                             AppBar.OverflowAction(
@@ -412,98 +406,6 @@ private fun LibraryRegularToolbar(
                     TopAppBarDefaults.topAppBarColors()
                 },
             )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(headerColor)
-                    .padding(
-                        horizontal = if (useMiyorareVisuals) ModernLibraryGeometry.TitleMargin else 16.dp,
-                        vertical = 8.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = title.text,
-                            style = if (useMiyorareVisuals) {
-                                MaterialTheme.typography.headlineMedium.copy(
-                                    fontSize = ModernLibraryGeometry.TitleSize,
-                                    fontWeight = if (chrome!!.serifTitle) FontWeight.Bold else FontWeight.ExtraBold,
-                                    fontFamily = if (chrome.serifTitle) FontFamily.Serif else FontFamily.SansSerif,
-                                    fontStyle = FontStyle.Italic,
-                                    shadow = if (chrome.usesPalette) {
-                                        null
-                                    } else {
-                                        Shadow(
-                                            color = Color(0x99000000),
-                                            blurRadius = 5f,
-                                        )
-                                    },
-                                )
-                            } else {
-                                MaterialTheme.typography.headlineSmall
-                            },
-                            color = chrome?.titleColor ?: scheme?.onBackground ?: Color.Unspecified,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (chrome != null) {
-                            ModernLibraryTitleMotif(
-                                identity = LocalModernArtworkIdentity.current!!,
-                                color = chrome.border,
-                                modifier = Modifier.padding(start = 6.dp),
-                            )
-                        } else if (isModern) {
-                            Text(
-                                text = " //",
-                                color = MaterialTheme.colorScheme.secondary,
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.clearAndSetSemantics {},
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Koleksi anime kamu",
-                        style = if (useMiyorareVisuals) {
-                            MaterialTheme.typography.bodyMedium.copy(fontSize = ModernLibraryGeometry.SubtitleSize)
-                        } else {
-                            MaterialTheme.typography.bodyMedium
-                        },
-                        color = if (useMiyorareVisuals) {
-                            chrome!!.headerSubtitleColor
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (title.numberOfAnime != null) {
-                    if (useMiyorareVisuals) {
-                        Surface(
-                            modifier = Modifier.modernLibraryChromeSurface(chrome!!, shape = controlShape),
-                            shape = controlShape,
-                            color = Color.Transparent,
-                        ) {
-                            Text(
-                                text = "${title.numberOfAnime}",
-                                color = chrome!!.content,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            )
-                        }
-                    } else {
-                        Pill(
-                            text = "${title.numberOfAnime}",
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = pillAlpha),
-                            fontSize = 14.sp,
-                        )
-                    }
-                }
-            }
 
             val showTabRail = showCategoryTabs && categories.size > 1
             val showCategoryPicker = !showCategoryTabs && selectedCategory != null

@@ -282,13 +282,16 @@ internal fun ModernLibraryChrome.searchSurface() = if (usesPalette) {
     this
 }
 
-/** The brightest or darkest possible artwork pixel bounds the header labels. */
+/** Only add the wash needed behind the translucent search field, including its hint. */
 internal fun ModernLibraryChrome.headerWash(background: Color): Color {
     val worst = if (background.luminance() < 0.5f) Color.White else Color.Black
+    val search = searchSurface()
+    val panel = listOf(search.surfaceStart, search.surfaceEnd).gradientLimit(contentMuted)
+        .copy(alpha = search.surfaceStart.alpha)
     for (step in 0..50) {
         val wash = background.copy(alpha = step / 50f)
-        val fill = wash.compositeOver(worst)
-        if (titleColor.contrastOn(fill) >= 4.65f && headerSubtitleColor.contrastOn(fill) >= 4.65f) return wash
+        val fill = panel.compositeOver(wash.compositeOver(worst))
+        if (content.contrastOn(fill) >= 4.65f && contentMuted.contrastOn(fill) >= 4.65f) return wash
     }
     return background.copy(alpha = 1f)
 }

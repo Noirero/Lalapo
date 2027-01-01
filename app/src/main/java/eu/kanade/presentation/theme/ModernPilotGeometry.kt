@@ -24,9 +24,6 @@ internal object ModernLibraryGeometry {
     val SearchHeight = 44.dp
     val SearchTouchInset = (TouchTarget - SearchHeight) / 2
     val ScreenMargin = 18.dp
-    val TitleMargin = 24.dp
-    val TitleSize = 30.sp
-    val SubtitleSize = 14.sp
     val CategoryMargin = 14.dp
     val CategoryRailHeight = 48.dp
     val CategoryVisualHeight = 32.dp
