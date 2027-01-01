@@ -126,6 +126,7 @@ import tachiyomi.core.common.preference.TriState
 import tachiyomi.domain.anime.model.Anime
 import tachiyomi.domain.anime.model.AnimeCover
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.category.model.CategorySet
 import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.TriStateItem
@@ -658,7 +659,7 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
         var query: String? by mutableStateOf(null)
         val filterCalls = AtomicInteger()
         render {
-            Header(query, { query = it }, { filterCalls.incrementAndGet() })
+            Header(query, { query = it }, { filterCalls.incrementAndGet() }, showSet = false)
         }
         assertModernPilotGolden("header_$suffix", compose.onRoot())
         compose.onNode(hasText("Filter") and hasClickAction()).performClick()
@@ -666,15 +667,27 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
     }
 
     @Composable
-    private fun Header(query: String? = null, search: (String?) -> Unit = {}, filter: () -> Unit = {}) {
+    private fun Header(
+        query: String? = null,
+        search: (String?) -> Unit = {},
+        filter: () -> Unit = {},
+        showSet: Boolean = true,
+        total: Int? = null,
+    ) {
+        val categories = if (showSet) {
+            emptyList()
+        } else {
+            listOf(Category(1, "Watching", 0, 0, false), Category(2, "Completed", 1, 0, false))
+        }
         LibraryToolbar(
             hasActiveFilters = true,
             selectedCount = 0,
-            title = LibraryToolbarTitle("Library fixture"),
-            sets = emptyList(), activeSetKey = "",
-            categories = listOf(Category(1, "Watching", 0, 0, false), Category(2, "Completed", 1, 0, false)),
+            title = LibraryToolbarTitle("Pustaka", total),
+            sets = if (showSet) listOf(CategorySet(1, "default", "Utama", 0, 0, 0)) else emptyList(),
+            activeSetKey = "default",
+            categories = categories,
             activeCategoryIndex = 0, showCategoryTabs = true,
-            groupType = LibraryGroup.UNGROUPED, hasCategories = true,
+            groupType = LibraryGroup.UNGROUPED, hasCategories = categories.isNotEmpty(),
             getItemCountForCategory = { 6 },
             onClickSettings = {}, onClickUnselectAll = {}, onClickSelectAll = {}, onClickInvertSelection = {},
             onSelectSet = {}, onManageSets = {}, onSelectCategory = {},
@@ -684,15 +697,47 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
         )
     }
 
+    private fun assertCompactHeader() {
+        compose.onNodeWithText("Pustaka", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Koleksi anime kamu", useUnmergedTree = true).assertDoesNotExist()
+        val search = compose.onNode(hasSetTextAction()).fetchSemanticsNode().touchBoundsInRoot
+        fun button(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().touchBoundsInRoot
+        val set = button("Set: Utama")
+        val filter = button("Filter")
+        val sort = button("Sort")
+        val minimum = with(compose.density) { 48.dp.toPx() }
+        for (target in listOf(search, set, filter, sort)) {
+            assertTrue("Touch bounds: $target", target.width >= minimum && target.height >= minimum)
+        }
+        val gap = (set.top - search.bottom) / compose.density.density
+        assertTrue("Search to Set gap: $gap dp", gap in 0f..14f)
+        assertTrue(set.bottom <= filter.top && set.bottom <= sort.top)
+        assertTrue(filter.right <= sort.left)
+    }
+
     @Test
-    fun personalWallpaperRunsThroughSearchTitleAndContentAndDisappearsInPrivateSession() {
+    fun optionalCountStaysBesideSearchWithoutMovingSetOrBreakingSearch() {
+        var query: String? by mutableStateOf(null)
+        var total: Int? by mutableStateOf(null)
+        render { Header(query, { query = it }, total = total) }
+        assertCompactHeader()
+        val top = compose.onNodeWithText("Set: Utama").fetchSemanticsNode().boundsInRoot.top
+        compose.runOnIdle { total = 123 }
+        compose.onNodeWithText("123").assertIsDisplayed()
+        assertCompactHeader()
+        assertEquals(top, compose.onNodeWithText("Set: Utama").fetchSemanticsNode().boundsInRoot.top, 1f)
+        compose.onNode(hasSetTextAction()).performTextInput("Sun")
+        compose.runOnIdle { assertEquals("Sun", query) }
+    }
+
+    @Test
+    fun personalWallpaperRunsThroughSearchAndSetAndDisappearsInPrivateSession() {
         val source = if (width == 432) PaletteSource.MONOCHROME else PaletteSource.MATCH_THEME
         val selection = PaletteSelection(PalettePreset.CUSTOM, source, "#FF0000")
         var image by mutableStateOf(Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888))
         var showHeader by mutableStateOf(false)
         var privateSession by mutableStateOf(false)
-        var titleInk = Color.Unspecified
-        var subtitleInk = Color.Unspecified
+        var hintInk = Color.Unspecified
         compose.setContent {
             val revision = WallpaperRevision(
                 "fixture",
@@ -710,8 +755,7 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
                 wallpaper = revision,
             ) {
                 val colors = MaterialTheme.colorScheme
-                titleInk = colors.onBackground
-                subtitleInk = colors.onSurfaceVariant
+                hintInk = colors.onSurfaceVariant
                 Box(Modifier.fillMaxSize().background(colors.surface)) {
                     ModernSharpWallpaper()
                     if (showHeader) Header()
@@ -720,7 +764,7 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
         }
         var hidden: IntArray? = null
         val searchPixels = mutableSetOf<Int>()
-        val titlePixels = mutableSetOf<Int>()
+        val gutterPixels = mutableSetOf<Int>()
         for (pattern in listOf(listOf(Color.White), listOf(Color.Black), listOf(Color.Red, Color.White, Color.Black))) {
             val bitmap = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
@@ -739,31 +783,26 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
             val search = compose.onNode(
                 hasSetTextAction(),
             ).assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
-            val title = compose.onNodeWithText("Library fixture").fetchSemanticsNode().boundsInRoot
-            val subtitle = compose.onNodeWithText("Koleksi anime kamu").fetchSemanticsNode().boundsInRoot
+            assertCompactHeader()
+            val set = compose.onNodeWithText("Set: Utama").fetchSemanticsNode().boundsInRoot
             val page = compose.onRoot().captureToImage().toPixelMap()
-            // The outside gutter crosses both former opaque surfaces and the boundary with the content.
+            // Follow the same wallpaper column from the search bar to the bottom of the page.
             for (y in 0 until page.height) {
                 assertEquals("Wallpaper cut at y=$y", behind[2, y], page[2, y])
             }
-            for ((bounds, ink) in listOf(title to titleInk, subtitle to subtitleInk)) {
-                for (y in bounds.top.toInt() until bounds.bottom.toInt()) {
-                    assertTrue(ink.contrastOn(behind[bounds.center.x.toInt(), y]) >= 4.5f)
-                }
-            }
             val field = page[search.right.toInt() - 24, search.center.y.toInt()]
-            assertTrue(subtitleInk.contrastOn(field) >= 4.5f)
+            assertTrue(hintInk.contrastOn(field) >= 4.5f)
             searchPixels += field.toArgb()
-            titlePixels += page[2, title.center.y.toInt()].toArgb()
+            gutterPixels += page[2, set.center.y.toInt()].toArgb()
             compose.runOnIdle { privateSession = true }
             val masked = compose.onRoot().captureToImage().toPixelMap()
-            val height = subtitle.bottom.toInt()
+            val height = set.bottom.toInt()
             val pixels = IntArray(masked.width * height) { masked[it % masked.width, it / masked.width].toArgb() }
             hidden?.let { assertTrue("Private header leaked wallpaper", it.contentEquals(pixels)) }
             hidden = pixels
         }
         assertTrue("Search surface hid the wallpaper", searchPixels.size > 1)
-        assertTrue("Title surface hid the wallpaper", titlePixels.size > 1)
+        assertTrue("Set gutter hid the wallpaper", gutterPixels.size > 1)
     }
 
     @Test
@@ -797,7 +836,11 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
         compose.runOnIdle { showHeader = true }
         val bottom = compose.onNodeWithTag("header").fetchSemanticsNode().boundsInRoot.bottom.toInt()
         val page = compose.onRoot().captureToImage().toPixelMap()
-        val subtitle = compose.onNodeWithText("Koleksi anime kamu").fetchSemanticsNode().boundsInRoot
+        assertCompactHeader()
+        val search = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        val field = page[search.right.toInt() - 32, search.center.y.toInt()]
+        assertTrue(chrome.content.contrastOn(field) >= 4.5f)
+        assertTrue(chrome.contentMuted.contrastOn(field) >= 4.5f)
         val fade = with(compose.density) { 48.dp.roundToPx() }
         val samples = mutableSetOf<Int>()
         for (y in 0 until page.height) {
@@ -807,11 +850,7 @@ class ModernPilotRenderRegressionTest(private val width: Int, private val dark: 
             assertEquals(expected.red, actual.red, 0.02f)
             assertEquals(expected.green, actual.green, 0.02f)
             assertEquals(expected.blue, actual.blue, 0.02f)
-            if (y < subtitle.bottom) {
-                samples += actual.toArgb()
-                assertTrue(chrome.titleColor.contrastOn(actual) >= 4.5f)
-                assertTrue(chrome.headerSubtitleColor.contrastOn(actual) >= 4.5f)
-            }
+            if (y < search.bottom) samples += actual.toArgb()
         }
         assertTrue("Expected artwork under the header", samples.size > 2)
     }

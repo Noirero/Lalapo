@@ -18,7 +18,7 @@ import java.security.MessageDigest
 
 class ComponentColorsTest {
     @Test
-    fun `library header text and search stay legible through the wallpaper`() {
+    fun `library search and controls stay legible through the wallpaper`() {
         var minimum = Float.MAX_VALUE
         var maximumAlpha = 0f
         for ((dark, amoled) in listOf(false to false, true to false, true to true)) {
@@ -44,8 +44,21 @@ class ComponentColorsTest {
                         maximumAlpha = maxOf(maximumAlpha, wash.alpha)
                         for (pixel in listOf(Color.Black, Color.White, Color.Red, Color.Green, Color.Blue)) {
                             val fill = wash.compositeOver(pixel)
-                            verify(chrome?.titleColor ?: scheme.onBackground, fill)
-                            verify(chrome?.headerSubtitleColor ?: scheme.onSurfaceVariant, fill)
+                            if (chrome != null) {
+                                for (panel in listOf(chrome.surfaceStart, chrome.surfaceEnd)) {
+                                    verify(chrome.titleColor, panel)
+                                    verify(chrome.content, panel)
+                                }
+                            } else {
+                                verify(scheme.primary, scheme.surfaceContainer.copy(alpha = 0.78f).compositeOver(fill))
+                                verify(
+                                    scheme.onSurface,
+                                    scheme.surfaceContainer.copy(alpha = 0.78f).compositeOver(fill),
+                                )
+                                verify(scheme.primary, palette.surfaceGradientStart)
+                                verify(scheme.primary, palette.surfaceGradientMiddle)
+                                verify(scheme.primary, palette.surfaceGradientEnd)
+                            }
                             val stops = if (search == null) {
                                 listOf(0.70f, 0.86f).map { scheme.surfaceContainer.copy(alpha = it) }
                             } else {
